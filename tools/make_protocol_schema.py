@@ -2,13 +2,8 @@
 
 `src/slhost/protocol.py` is the one source of the message names, the error codes, the
 terminal codes, the statuses, the controllers, the seat names, and the field names of
-each message. This tool writes two files from `protocol.schema()`:
-
-- `src/slhost/protocol_schema.json`: the schema as JSON, for a reader in any language.
-- `client/src/net/protocol_schema.ts`: the same document as a TypeScript constant with
-  `as const`. The client imports it. TypeScript gives a JSON import the type `string`
-  for each value, and the tagged union of the host messages needs the literal types, so
-  the client reads a module and not the JSON file.
+each message. This tool writes `src/slhost/protocol_schema.json` from `protocol.schema()`:
+the schema as JSON, for a reader in any language.
 
 Run it after a change to `protocol.py`:
 
@@ -31,34 +26,15 @@ sys.path.insert(0, str(ROOT / "src"))
 from slhost import protocol  # noqa: E402
 
 JSON_PATH = ROOT / "src" / "slhost" / "protocol_schema.json"
-TS_PATH = ROOT / "client" / "src" / "net" / "protocol_schema.ts"
-
-TS_HEADER = """// GENERATED FILE. Do not edit. tools/make_protocol_schema.py writes it from
-// src/slhost/protocol.py, which is the one source of the protocol names (Slice 9 item 5).
-// Run `python tools/make_protocol_schema.py` after a change to the protocol.
-
-"""
 
 
 def json_text() -> str:
     return json.dumps(protocol.schema(), indent=2, sort_keys=False) + "\n"
 
 
-def ts_text() -> str:
-    body = json.dumps(protocol.schema(), indent=2, sort_keys=False)
-    return TS_HEADER + f"export const SCHEMA = {body} as const;\n"
-
-
 def rendered() -> dict[Path, str]:
-    """The text of each generated file, keyed by its path.
-
-    A checkout with no client tree (git does not record `client/` yet, finding B2) gets
-    the JSON file only, so the tool does not make a part of a client.
-    """
-    files = {JSON_PATH: json_text()}
-    if (ROOT / "client" / "package.json").is_file():
-        files[TS_PATH] = ts_text()
-    return files
+    """The text of each generated file, keyed by its path."""
+    return {JSON_PATH: json_text()}
 
 
 def stale(files: dict[Path, str]) -> list[Path]:

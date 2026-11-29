@@ -4,8 +4,7 @@ Each silhouette is a list of parts in a unit box. The box is one unit wide and o
 tall, x to the right and y down. A part is a filled polygon, ``("poly", points)``, or a
 disc, ``("disc", (cx, cy, r))``. A renderer scales the box to the rectangle it has and
 fills each part with the ink of the counter, so one list gives the desktop window, the 3D
-top face, and the card the same picture. `client/src/counters/silhouettes.ts` holds the
-same lists for the browser, and `tests/browser/test_render_constants.py` compares the two.
+top face, and the card the same picture.
 
 The shapes are the project's own. They come from a study of what the eye sees on the
 owner's photographs of the 1977 pieces, written as sentences in

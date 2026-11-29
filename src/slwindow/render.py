@@ -55,8 +55,7 @@ BUILDING_INSET = 0.64
 CROWN_LIGHT_SCALE = 12.0
 # How many points a road curve is sampled at.
 CURVE_STEPS = 10
-# The width of a road, as a share of the camera scale. The browser draws with the same
-# share (`ROAD_WIDTH_SHARE` in client/src/board/render.ts).
+# The width of a road, as a share of the camera scale.
 ROAD_WIDTH_SHARE = 0.40
 
 

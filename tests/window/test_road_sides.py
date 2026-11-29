@@ -1,22 +1,15 @@
-"""The roads of a board that names its road hexsides (PR-50), in the window and the browser.
+"""The roads of a board that names its road hexsides (PR-50), in the window.
 
 Generator version 8 writes the hexsides each road crosses. Seed 1 of a city board has a
 crossroads at I5 with roads out of hexsides 0, 2, 3, and 4. The hexes J5, I6, and H5 are
 road hexes beside it, and J5 and I6 touch, but no road crosses the hexside between them.
 The drawing from before PR-50 joined each pair of adjacent road hexes, so it drew a road
 across that corner of the junction. These tests find that stroke.
-
-The browser test builds the renderer with the esbuild of the client and runs it in node,
-as tests/host/test_annotate_coverage.py does for the log panel.
 """
 
 from __future__ import annotations
 
-import json
 import os
-import shutil
-import subprocess
-from pathlib import Path
 
 import pytest
 
@@ -29,9 +22,6 @@ from slcore.view import board_document  # noqa: E402
 from sldata.loaders import load_terrain  # noqa: E402
 from slwindow import layout, render, theme  # noqa: E402
 
-ROOT = Path(__file__).resolve().parents[2]
-RENDER_TS = ROOT / "client" / "src" / "board" / "render.ts"
-ESBUILD = ROOT / "client" / "node_modules" / ".bin" / "esbuild"
 
 
 def crossroads_board() -> tuple[dict, dict]:
@@ -139,54 +129,3 @@ def test_a_board_with_no_road_hexside_keeps_the_links_of_before():
         expected.setdefault(first, []).append(middle)
         expected.setdefault(second, []).append(middle)
     assert render.road_arms(old) == expected
-
-
-def browser_arms(documents: dict[str, dict], tmp_path: Path) -> dict[str, dict[str, list[list[float]]]]:
-    """Run roadArms of client/src/board/render.ts in node on each document."""
-    node = shutil.which("node")
-    if node is None or not ESBUILD.is_file():
-        pytest.fail("node and the esbuild of the client are necessary; run `cd client && npm install`")
-    bundle = tmp_path / "render.mjs"
-    try:
-        subprocess.run(
-            [str(ESBUILD), str(RENDER_TS), "--bundle", "--format=esm", "--platform=node", f"--outfile={bundle}"],
-            check=True,
-            capture_output=True,
-            timeout=120,
-        )
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
-        raise AssertionError(f"esbuild did not build the renderer: {exc}") from exc
-    for name, document in documents.items():
-        (tmp_path / f"{name}.json").write_text(json.dumps(document), encoding="utf-8")
-    runner = tmp_path / "run.mjs"
-    runner.write_text(
-        "import { readFileSync } from 'node:fs';\n"
-        "import { roadArms } from './render.mjs';\n"
-        f"const names = {json.dumps(sorted(documents))};\n"
-        "const out = {};\n"
-        "for (const name of names) {\n"
-        "  const board = JSON.parse(readFileSync(new URL(`./${name}.json`, import.meta.url), 'utf8'));\n"
-        "  out[name] = Object.fromEntries(roadArms(board));\n"
-        "}\n"
-        "console.log(JSON.stringify(out));\n",
-        encoding="utf-8",
-    )
-    try:
-        done = subprocess.run([node, str(runner)], check=True, capture_output=True, timeout=120, text=True)
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
-        raise AssertionError(f"node did not run the renderer: {exc}") from exc
-    return json.loads(done.stdout)
-
-
-def as_keyed(arms: dict) -> dict[str, list[tuple[float, float]]]:
-    return {f"{c[0]},{c[1]}": sorted((float(x), float(y)) for x, y in ends) for c, ends in arms.items()}
-
-
-def test_the_browser_draws_the_same_arms_as_the_window(tmp_path):
-    named, old = crossroads_board()
-    found = browser_arms({"named": named, "old": old}, tmp_path)
-    for name, document in (("named", named), ("old", old)):
-        browser = {key: sorted((float(x), float(y)) for x, y in ends) for key, ends in found[name].items()}
-        assert browser == as_keyed(render.road_arms(dict(document))), name
-    corner = midpoint(named, "J5", "I6")
-    assert not any(corner in ends for ends in as_keyed(render.road_arms(named)).values())

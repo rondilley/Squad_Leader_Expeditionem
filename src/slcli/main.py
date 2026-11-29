@@ -49,7 +49,6 @@ EXTRA_OF_LIBRARY = {
     "accelerate": "finetune",
     "pygame": "desktop",
     "panda3d": "view3d",
-    "playwright": "browser",
 }
 
 

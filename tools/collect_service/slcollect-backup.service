@@ -1,0 +1,7 @@
+# A backup copy of the keys and the games of the collector (tools/collect_service.sh backup).
+[Unit]
+Description=Backup of the Squad Leader Expeditionem collector
+
+[Service]
+Type=oneshot
+ExecStart=/opt/slcollect/collect_service.sh backup

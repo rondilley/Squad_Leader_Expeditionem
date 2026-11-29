@@ -8,26 +8,18 @@ clients describe it:
 
 - `slhost.annotate.command_label` for each action of `slcore.actions.ACTION_SPECS`
 - `slhost.annotate.STEP_TEXT` for each window sub-step of `slcore.phases.PHASE_STEPS`
-- `slwindow.logtext.EVENT_TEXT` for each event kind the core and the host emit, and the
-  same table in `client/src/log/panel.ts`
-- a topic in `client/src/log/rules.ts` for each rule number the core names
-
-The last test builds the browser log with the esbuild of the client and runs it in node on
-the log of real games, and the text of each line must be the text of the desktop log.
+- `slwindow.logtext.EVENT_TEXT` for each event kind the core and the host emit
 """
 
 from __future__ import annotations
 
 import ast
-import json
 import re
-import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
 
-from slcli.play import build_engine, make_agent, play_game
+from slcli.play import build_engine
 from slcore import geometry
 from slcore.actions import ACTION_SPECS
 from slcore.commands import ACTIONS, Command
@@ -39,9 +31,6 @@ from slwindow import logtext
 ROOT = Path(__file__).resolve().parents[2]
 CORE = ROOT / "src" / "slcore"
 SERVER = ROOT / "src" / "slhost" / "server.py"
-PANEL = ROOT / "client" / "src" / "log" / "panel.ts"
-RULES = ROOT / "client" / "src" / "log" / "rules.ts"
-ESBUILD = ROOT / "client" / "node_modules" / ".bin" / "esbuild"
 
 
 # ------------------------------------------------------------ what the core emits
@@ -109,21 +98,6 @@ def core_data_fields() -> dict[str, str]:
                     if isinstance(key, ast.Constant):
                         fields.setdefault(str(key.value), f"{path.name}:{node.lineno}")
     return fields
-
-
-def core_rule_ids() -> set[str]:
-    """Each rule ID the core names: the `RULE_` constants and the first text of an `Event`."""
-    ids: set[str] = set()
-    for path in sorted(CORE.rglob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
-                if any(getattr(t, "id", "").startswith("RULE_") for t in node.targets):
-                    ids.add(node.value.value)
-    for _, call in _event_calls():
-        if call.args:
-            ids.update(_strings(call.args[0]))
-    return ids
 
 
 # ------------------------------------------------------------------ the labels
@@ -277,32 +251,8 @@ def test_each_data_field_of_the_core_is_shown_or_named_as_silent():
     assert not missing, f"slwindow.logtext does not show {missing}, and does not name them as silent"
 
 
-def ts_table(text: str, name: str) -> dict[str, str]:
-    match = re.search(rf"export const {name}: Record<string, string> = \{{(.*?)\n\}};", text, re.S)
-    assert match, f"{name} is not in the client source"
-    return dict(re.findall(r'^\s*([a-z_]+): "([^"]*)",$', match.group(1), re.M))
-
-
-def test_the_browser_log_has_the_same_event_table():
-    assert ts_table(PANEL.read_text(encoding="utf-8"), "EVENT_TEXT") == logtext.EVENT_TEXT
-
-
-def test_the_host_and_the_logs_use_the_same_compass_words():
+def test_the_host_and_the_log_use_the_same_compass_words():
     assert annotate.FACING_TEXT == logtext.DIRECTION_TEXT
-    panel = PANEL.read_text(encoding="utf-8")
-    words = re.search(r"const DIRECTION_TEXT = \[(.*?)\];", panel)
-    assert words and tuple(re.findall(r'"([^"]+)"', words.group(1))) == logtext.DIRECTION_TEXT
-
-
-def test_each_rule_number_of_the_core_has_a_tooltip_topic():
-    text = RULES.read_text(encoding="utf-8")
-    table = re.search(r"const TOPICS: Record<string, string> = \{(.*?)\n\};", text, re.S)
-    assert table
-    topics = set(re.findall(r'^\s*"(\d+)":', table.group(1), re.M))
-    numbers = {m.group(1) for rule in core_rule_ids() if (m := re.match(r"^(\d+)", rule))}
-    assert "63" in numbers, "the scan did not find the HEAT rule, so it is not a scan"
-    assert not numbers - topics, f"client/src/log/rules.ts has no topic for rules {sorted(numbers - topics)}"
-    assert "PR-" in text, "a project ruling ID has a topic too"
 
 
 def test_the_log_names_the_vehicle_of_a_kill_roll_and_the_crew(armor):
@@ -354,61 +304,3 @@ def test_the_rare_events_show_their_fields():
     assert "hit" in text[12] and "cases D, H" in text[12] and "needs 8" in text[12]
     assert "only legal command" in text[13] and "end the phase" in text[13]
     assert "roll" not in logtext.line(RARE_ENTRIES[0], tabletop=True)
-
-
-# ------------------------------------------------------ the two logs, one text
-
-
-def _game_lines() -> list[dict]:
-    """The dressed log of real games: armour, and infantry with a leader."""
-    lines: list[dict] = []
-    for scenario, kind, seed in (("s04_armor_probe", "v3", 1), ("s01_guards_counterattack", "v1", 1)):
-        engine = build_engine(scenario)
-        record = play_game(engine, seed, (make_agent(kind, engine, seed, 0), make_agent(kind, engine, seed, 1)))
-        state = engine.new_game(seed)
-        names = annotate.Names()
-        sides = annotate.side_names(engine)
-        for index, event in enumerate(record.events):
-            if index % 3 and event["kind"] in ("move", "group_add", "phase"):
-                continue
-            lines.append(annotate.dress_line(event, state, names, -1, sides))
-    return lines + RARE_ENTRIES
-
-
-def test_the_browser_log_and_the_desktop_log_give_the_same_text(tmp_path):
-    node = shutil.which("node")
-    if node is None or not ESBUILD.is_file():
-        pytest.skip("node and the esbuild of the client are necessary for this comparison")
-    bundle = tmp_path / "panel.mjs"
-    try:
-        subprocess.run(
-            [str(ESBUILD), str(PANEL), "--bundle", "--format=esm", "--platform=node", f"--outfile={bundle}"],
-            check=True,
-            capture_output=True,
-            timeout=120,
-        )
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
-        raise AssertionError(f"esbuild did not build the log panel: {exc}") from exc
-    lines = _game_lines()
-    kinds = {line["kind"] for line in lines}
-    assert {"vehicle_move", "to_hit", "broken", "fire_result", "crew_fire", "stopped"} <= kinds
-    corpus = tmp_path / "lines.json"
-    corpus.write_text(json.dumps(lines), encoding="utf-8")
-    runner = tmp_path / "run.mjs"
-    runner.write_text(
-        "import { readFileSync } from 'node:fs';\n"
-        f"import {{ describe }} from {json.dumps(bundle.as_uri())};\n"
-        f"const lines = JSON.parse(readFileSync({json.dumps(str(corpus))}, 'utf8'));\n"
-        "const out = lines.map((e) => ({ full: describe(e, false), table: describe(e, true) }));\n"
-        "process.stdout.write(JSON.stringify(out));\n",
-        encoding="utf-8",
-    )
-    try:
-        done = subprocess.run([node, str(runner)], check=True, capture_output=True, timeout=120, text=True)
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
-        raise AssertionError(f"node did not run the log panel: {exc}") from exc
-    browser = json.loads(done.stdout)
-    assert len(browser) == len(lines)
-    for line, shown in zip(lines, browser):
-        assert shown["full"] == logtext.describe(line), (line, shown["full"])
-        assert shown["table"] == logtext.describe(line, tabletop=True), (line, shown["table"])

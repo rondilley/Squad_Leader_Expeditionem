@@ -13,9 +13,9 @@ Requirement keywords follow RFC 2119: MUST, SHOULD, MAY. Each requirement has an
 
 ### 0.1 Context
 
-The game is an edition of the 1977 Avalon Hill board game Squad Leader, with the 4th edition rules. It plays in a window of its own on Windows and on Linux, and in a browser. It has one rules core with no input or output.
+The game is an edition of the 1977 Avalon Hill board game Squad Leader, with the 4th edition rules. It plays in a 3D window of its own on Windows and on Linux. It has no browser client (owner, 2026-11-27). It has one rules core with no input or output.
 
-The core is the engine for the two windows, the browser client, the local host, the reinforcement learning trainer, the model agent harness, and replay. The farm hosts and the collector also use it. The owner selected a Python core first, with a throughput gate that decides a Rust port (see AR-05).
+The core is the engine for the two windows, the local host, the reinforcement learning trainer, the model agent harness, and replay. The farm hosts and the collector also use it. The owner selected a Python core first, with a throughput gate that decides a Rust port (see AR-05).
 
 The project is GPL-3 and non-commercial. The repository is `Squad_Leader_AI`. The public title of the game is "Squad Leader Expeditionem" (owner, 2026-09-18, SR-08).
 
@@ -23,7 +23,7 @@ The project is GPL-3 and non-commercial. The repository is `Squad_Leader_AI`. Th
 
 - Core: the rules engine. No input, no output, no network, no file access.
 - Host: the local process that owns the authoritative game state, applies commands through the core, and gives each player a view. The host runs on the owner's machine for hot seat and on one player's machine for LAN.
-- Client: a front end. The 3D window (`sl-cli window3d`), the 2D window (`sl-cli window`), and the browser page are clients. A client shows a view and sends intents. It has no rule logic.
+- Client: a front end. The 3D window (`sl-cli window3d`) and the 2D window (`sl-cli window`) are clients. A client shows a view and sends intents. It has no rule logic.
 - Command: one player intent (unit, action, target, or end phase) that the host applies.
 - Environment step: one agent decision, which is one command. This is one PettingZoo step. Steps/s means commands applied each second, with the legal-command list and the observation built for each.
 - Scripted agent: an opponent that follows constant code with named parameters.
@@ -43,7 +43,7 @@ The project is GPL-3 and non-commercial. The repository is `Squad_Leader_AI`. Th
 Each requirement has one tier tag. The tiers are sequential, and each has an exit gate in `SUCCESS_CRITERIA.md`.
 
 - v0.1, headless rules proof: the core for scenario 1, one generated city fixture, one scripted agent, command log, hashes, replay, conformance corpus, throughput benchmark.
-- v0.2, browser hot seat: the client against a local host, scenario 1 in hot seat, the tabletop switch, the action log panel.
+- v0.2, hot seat: the client against a local host, scenario 1 in hot seat, the tabletop switch, the action log panel. The browser client of this tier is retired (owner, 2026-11-27).
 - v0.3, scenarios and LAN: rules to 27, scenarios 2 and 3A, three scripted agents, the LAN host with per-player views, the tournament runner.
 - v0.4, agents that learn: the PettingZoo environment, the learning ladder, the snapshot league, one local prompted model agent, one SaaS prompted model agent, and the tuned model agent test.
 - RC, release candidate: the last art pass, four board types, the look and counter rubrics, the content audit, the public title.
@@ -185,7 +185,7 @@ FR-29: The core MUST connect two to four boards along long edges or short edges 
 
 FR-30: A client MUST render a board in the 1977 look. The look has flat colors with no gradients, a woods mass with a ragged edge, and brown hill contours with crest lines. It also has gray stone buildings, red-brown wooden buildings, and a hex grid with center dots and grid labels. Each terrain is a shape on the ground, and not a hexagon of color. A building is the plan of a structure that can cover more than one hex.
 
-Three clients do it: the 3D window in `src/slwindow3d/`, the browser client in `client/`, and the 2D window in `src/slwindow/`. The two windows open on Windows and on Unix with no browser. `src/slwindow/theme.py` holds the colors. The browser client holds the base tone of each terrain, and `tests/browser/test_render_constants.py` compares the two files.
+Two clients do it: the 3D window in `src/slwindow3d/` and the 2D window in `src/slwindow/`. The two windows open on Windows and on Linux. `src/slwindow/theme.py` holds the colors.
 
 *v0.2 for a first pass. RC for the rubric.* Source: discovery notes section 6.6.
 
@@ -219,7 +219,7 @@ FR-37: The game MUST let two humans play at one screen with the phases in sequen
 
 *v0.2.*
 
-FR-38: The game MUST let two humans play from two browsers on one LAN through one host, with a room code as the join credential.
+FR-38: The game MUST let two humans play from two windows on one LAN through one host, with a room code as the join credential.
 
 *v0.3.*
 
@@ -229,7 +229,7 @@ FR-39: The game MUST let a human play against a scripted agent in a client. The 
 
 *v0.4.*
 
-FR-40: The game MUST let two agents play a full game with no browser and no human (headless), from the command line.
+FR-40: The game MUST let two agents play a full game with no window and no human (headless), from the command line.
 
 *v0.1.*
 
@@ -427,7 +427,7 @@ The benchmark specification (frozen before optimization starts):
 - games/s and steps/s, the two reported
 - memory use and worker failures
 
-NFR-02: A legal-command list for one phase MUST be available in less than 50 milliseconds in the browser on the owner's workstation.
+NFR-02: A legal-command list for one phase MUST be available in less than 50 milliseconds in the window on the owner's workstation.
 
 *v0.2.*
 
@@ -443,11 +443,11 @@ NFR-05: The core MUST use integer arithmetic only for rules, with the geometry o
 
 *v0.1.* Source: RV-7 section 5.3 and the consolidated review, contradiction 4.
 
-NFR-06: The browser client MUST render a four-board configuration with 300 counters at 60 frames each second on the owner's workstation during pan and zoom.
+NFR-06: The 3D window MUST render a four-board configuration with 300 counters at 60 frames each second on the owner's workstation during pan and zoom.
 
 *Scale.*
 
-NFR-07: A LAN move MUST get to the second browser in less than 500 milliseconds.
+NFR-07: A LAN move MUST get to the second window in less than 500 milliseconds.
 
 *v0.3.*
 
@@ -531,7 +531,7 @@ Each player MUST have a key of their own (`sl-cli collect key add NAME`), so the
 
 *MVP.* Source: `src/slcollect/wire.py`, `src/slcollect/keys.py`, `src/slcollect/server.py`.
 
-SR-13: An upload MUST hold only the lines of the save file and the package version. The collector MUST give no game to a client. Its one answer with no key is `GET /v1/ping`. An Internet collector MUST have TLS in front of it. On plain HTTP, the key name and the address of the player go in clear text.
+SR-13: An upload MUST hold only the lines of the save file and the package version. The collector MUST give no game to a client. Each upload MUST be sealed to the public key of the collector (owner, 2026-11-28). The collector MUST send no byte to a connection that does not open into a game upload. Each part of an upload MUST have limits. The key name and the game MUST NOT go on the network in clear text.
 
 *MVP for the first two sentences. Scale for TLS.* Source: `docs/ARCHITECTURE.md` section 8.1.
 
@@ -643,7 +643,7 @@ OR-04: The tournament command MUST keep an Elo history for each agent version, w
 
 ## 7. Operational requirements
 
-OP-01: One command MUST start the local host and the browser client. One command MUST run a headless game. One command MUST run the benchmark. One command MUST start a training run. One command MUST build the trace data set and start a fine-tune.
+OP-01: One command MUST start the local host and the 3D window. One command MUST run a headless game. One command MUST run the benchmark. One command MUST start a training run. One command MUST build the trace data set and start a fine-tune.
 
 *v0.1 for headless and benchmark. v0.2 for the host. v0.4 for training and the fine-tune.*
 
@@ -757,7 +757,7 @@ TR-06: A local model integration test MUST play one full phase decision against 
 
 *v0.4.*
 
-TR-07: A browser test with Playwright MUST play the first turn of scenario 1 in hot seat mode.
+TR-07: A test MUST play the first turn of scenario 1 in hot seat mode through the host and a window client. The Playwright browser test is retired (owner, 2026-11-27).
 
 *v0.2.*
 
@@ -796,7 +796,7 @@ Listed so that they are not argued again. None is rejected. Each has a re-entry 
 - Prompt evolution. Re-entry: FR-55. Imitation of the scripted teachers (`sl-cli imitate`) and the evolution of the scripted agents (`sl-cli evolve`) are done.
 - Self-play reinforcement learning on the language model itself. Re-entry: FR-64, after FR-61 shows a result.
 - Gamette overlays (Cross of Iron, Crescendo of Doom, GI: Anvil of Victory). Re-entry: owner decision in year three.
-- Internet play, accounts, matchmaking, and a hosted game server. No re-entry point. A collector on the Internet, with its own name and TLS, is planned before the public release (SR-13).
+- Internet play, accounts, matchmaking, and a hosted game server. No re-entry point. A collector on the Internet, with its own name, is planned before the public release (SR-13). The seal replaces TLS.
 - AlphaZero, MuZero, and search-based training. Re-entry: after PPO results are in.
 - Advanced Squad Leader. No re-entry point.
 - Board images to model agents. Re-entry: when a benchmark shows vision input helps.

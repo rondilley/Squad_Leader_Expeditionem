@@ -23,11 +23,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from slcollect.keys import PLAYER_FILE
+from slcollect.keys import PLAYER_FILE, parse_public_key
 
 # The collector of the first tests (owner, 2026-10-27). The package can name another one in
 # `collector.json` next to the program, and `SL_COLLECTOR` changes it for one run.
-DEFAULT_COLLECTOR = "http://tars.uberadmin.com:5170"
+DEFAULT_COLLECTOR = "tars.uberadmin.com:5170"
+# The public key of that collector (protocol 2, 2026-11-28). It is not a secret: each copy of
+# the game has it. `collector.json` ("public_key") or `SL_COLLECTOR_KEY` changes it.
+DEFAULT_COLLECTOR_PUBLIC_KEY = "d0dc447fce0113202374b8bc30f0124b01dcba0507f75678bcb9282823ec9973"
 APP_NAME_WINDOWS = "SquadLeaderExpeditionem"
 APP_NAME_UNIX = "squad-leader-expeditionem"
 
@@ -124,6 +127,22 @@ def collector_url(settings: Settings | None = None) -> str:
         except (OSError, json.JSONDecodeError):
             pass
     return DEFAULT_COLLECTOR
+
+
+def collector_public_key() -> bytes:
+    """The public key of the collector: `SL_COLLECTOR_KEY`, `collector.json`, the default."""
+    override = os.environ.get("SL_COLLECTOR_KEY")
+    if override:
+        return parse_public_key(override)
+    folder = app_dir()
+    if folder is not None:
+        try:
+            data = json.loads((folder / "collector.json").read_text(encoding="utf-8"))
+            if isinstance(data, dict) and isinstance(data.get("public_key"), str) and data["public_key"]:
+                return parse_public_key(data["public_key"])
+        except (OSError, json.JSONDecodeError):
+            pass
+    return parse_public_key(DEFAULT_COLLECTOR_PUBLIC_KEY)
 
 
 def key_file() -> Path | None:

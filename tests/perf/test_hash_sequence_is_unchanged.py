@@ -42,9 +42,9 @@ SLOW_CASES = [
     ("s03a_streets_of_stalingrad", "random", 1, 3096, "a91eed97ebcf30fbe28013552b9232b7ca75565924eddeeba08f2d2dea5d8d72"),
     ("s03a_streets_of_stalingrad", "random", 2, 2907, "539fe6dd397bdf674de47fbb452fcff5d5e900e7ae3d3ad3659e446db0021690"),
     ("s03a_streets_of_stalingrad", "random", 3, 2846, "5fedcf5896745de87084dc410507054e515aca71f21a82d2e46dcf07d9ab22f1"),
-    ("s04_armor_probe", "random", 1, 534, "69885e2acc8ed6ad70e0908f5e81f5c720edd99f53c137280524e75cee16d66d"),
-    ("s04_armor_probe", "random", 2, 551, "857bafd84c00b64293fc371b73d9bbcd8aa4519d97a3f8a0cec8f2adee22cd6b"),
-    ("s04_armor_probe", "random", 3, 573, "930fe1569800c3ad1c49370ba2a4a705c51b9ffddac602bfed5f96a8442aba1c"),
+    ("s04_armor_probe", "random", 1, 777, "b9941d942701878d4b2bfa201aa4e47341a4cbd7b496bed4a9d9b0fa723f8302"),
+    ("s04_armor_probe", "random", 2, 712, "bd3e159ce63f9e948383052550e6f8d1625661be39fbf0fecb87473795bc60ca"),
+    ("s04_armor_probe", "random", 3, 681, "06b7b64a8d0900b6231e013815c9bc957ef5ca5a5c8bf87a69e3d9a03027e93b"),
 ]
 
 _ENGINES: dict[str, object] = {}

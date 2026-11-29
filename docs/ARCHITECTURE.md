@@ -13,9 +13,8 @@ Each section states one decision, the alternative, the cause, where the decision
 
 ## 1. The shape of the system
 
-Six consumers use the rules engine, and no human is in most of them. That is what makes this system different from a generic digital board game.
+Five consumers use the rules engine, and no human is in most of them. That is what makes this system different from a generic digital board game.
 
-- The browser client shows a human a view.
 - The desktop windows show a human a view. The 2D window (`slwindow`) and the 3D window (`slwindow3d`) are two front ends of one consumer. The 3D window is the front end that the owner uses.
 - The local host owns the game and applies commands.
 - The trainer plays millions of headless games.
@@ -30,7 +29,6 @@ The second thing that shapes the system is that the core must be fast for reinfo
 
 ```mermaid
 flowchart TB
-    Client[Browser client]
     Window2D[2D window]
     Window3D[3D window]
     Launcher[Launcher]
@@ -46,7 +44,6 @@ flowchart TB
     Runs[Run artifacts]
     Launcher --> Window3D
     Launcher --> Window2D
-    Client --> Host
     Window2D --> Host
     Window3D --> Host
     Host --> Core
@@ -66,7 +63,7 @@ flowchart TB
 
 The core is a Python package with no input, no output, no network, and no file access. It gets a state and a command. It gives a new state and a list of events, and a second call gives the hash. It also gives the legal command list for a state, as a decision frame (section 3.4).
 
-The host, the trainer, the harness, the replay tool, the farm, and the collector are Python packages that import the core. The browser client is TypeScript, and it communicates with the host on a WebSocket. The two windows are Python, and they use the same WebSocket protocol. The providers are HTTP endpoints.
+The host, the trainer, the harness, the replay tool, the farm, and the collector are Python packages that import the core. The two windows are Python, and they communicate with the host on a WebSocket. The game has no browser client (owner, 2026-11-27). The providers are HTTP endpoints.
 
 ## 2. One core with no input or output
 
@@ -358,7 +355,7 @@ The generator pipeline has five passes:
 2. Structure pass: place the type's large features. A city gets a road grid and building blocks. A hills board gets one or two hill masses in three terraced levels. A village gets a cluster of stone buildings around a road junction and one low hill. A rural board gets grain fields and hedgerows.
 3. Fill pass: Wave Function Collapse with adjacency rules from a small set of hand-written tiles (RV-7 section 6.1), constrained by passes 1 and 2.
 4. Polygon pass: give each hex its terrain polygons, with the vertices on the lattice. Buildings get their footprint shapes (long, L, T, plus). Woods get an irregular blob. Hills get a contour polygon for each level.
-5. Style pass: the renderers make the polygons with flat fills, ink lines, and the shapes of each terrain. This pass is not in the generator. `slwindow/render.py` makes the board picture for the two windows. `client/src/board/render.ts` makes it in the browser with the canvas API and no other library.
+5. Style pass: the renderers make the polygons with flat fills, ink lines, and the shapes of each terrain. This pass is not in the generator. `slwindow/render.py` makes the board picture for the two windows.
 
 The style record of FR-26 gives the density of each feature, and `STYLE_DEFAULTS` holds the default style of each type.
 
@@ -480,17 +477,13 @@ Where it breaks: a composition of four boards has a large LOS table. The farm wo
 
 Mitigation: the LOS table has a limit, and a game worker clears it above `LOS_ENTRY_LIMIT` (section 8.3). `--remote-slots` limits the games of one host at a time.
 
-Computer against computer, the fourth play mode. `sl-cli host --agents v1,v2` gives each seat to a computer opponent. The host then plays the game itself, one command at a time. It sends the new frame to each browser after each command. `--agent-delay` is the wait between two commands: zero for a test, and a fraction of a second for a person at a screen.
+Computer against computer, the fourth play mode. `sl-cli host --agents v1,v2` gives each seat to a computer opponent. The host then plays the game itself, one command at a time. It sends the new frame to each window after each command. `--agent-delay` is the wait between two commands: zero for a test, and a fraction of a second for a person at a screen.
 
 A person at a screen in that game sees each unit of each side. `Game.spectator_view` builds that document, and its argument is the guard. It gives an error unless a computer opponent holds each of the two seats. A game with a person in a seat does not build it, because a full view in that game breaks AR-09. Three tests hold that guard, one for each shape of game.
 
-`tests/browser/test_computer_vs_computer.py` is the harness. A browser joins the game, and the test reads what the browser shows after each step.
+The window tests are the harness (TC-46). A window connects to the game, and the test reads what the window shows. The window and the host must agree on the turn and the phase. Each entry of the action log must name a rule, and the game must end with a result. The browser harness of slice 17 is retired with the browser client (owner, 2026-11-27).
 
-It checks five things. The client and the host agree on the turn and the phase. Each entry of the action log names a rule. The game moves through its turns and through the phases of rule 4. The console gets no error. The game ends with a result.
-
-The harness writes a picture of each turn and a video of the game. They go to a directory that is not in the repository, because SR-07 keeps images out of the tree.
-
-Why: the owner told the project to show the game when the computers fight (slice 17). The owner also told the project to add a harness that plays a full game in a browser. The alternative was a headless game and a log. A log does not show a defect of the client.
+Why: the owner told the project to show the game when the computers fight (slice 17). The alternative was a headless game and a log. A log does not show a defect of the window.
 
 Where it breaks: a spectator view discloses each unit, so a guard error is a leak of hidden units (AR-09). Mitigation: the guard has its own three tests, and the host builds the view only when no person holds a seat. The two windows also accept `--agents`, with the same host path.
 
@@ -619,11 +612,13 @@ Mitigation: the owner's rule is that each sentence of a card agrees with the rul
 
 ## 8. Topology: the host, the clients, the package, and the farm
 
-The decision: a local Python host owns the game. The browser client connects to it on a WebSocket. Hot seat is one client on the owner's machine with the host on localhost. LAN is two clients on two machines with the host on one of them, and a room code as the join credential. The client has no rule logic (AR-06).
+The decision: a local Python host owns the game. A window connects to it on a WebSocket. A plain HTTP request gets 426, because the game has no browser client (owner, 2026-11-27).
+
+Hot seat is one client on the owner's machine with the host on localhost. LAN is two clients on two machines with the host on one of them, and a room code as the join credential. The client has no rule logic (AR-06).
 
 The alternative: run the core in the browser through WebAssembly, so that hot seat has no process. The first multi-AI review found that this does not agree with the Python core (consolidated review, contradiction 3). The WebAssembly path stays as the option if the core moves to Rust.
 
-Why this is right: the host is the same code in hot seat and in LAN, so the per-player view (section 4) is built and tested one time. The trainer and the harness import the core and do not use the host, because they have no browser.
+Why this is right: the host is the same code in hot seat and in LAN, so the per-player view (section 4) is built and tested one time. The trainer and the harness import the core and do not use the host, because they have no window.
 
 The protocol is small, and it is version 2 since 2026-09-23. `src/slhost/protocol.py` holds the fields of each message, and `tools/make_protocol_schema.py` writes the shared schema from it. <!-- AI review 20260907-163721: gemini and openai, the frame ID replaces the list index. gemini, the los_request message. --> The client sends nine messages:
 
@@ -651,7 +646,7 @@ A computer turn runs in a thread. Thus the event loop keeps each socket open whi
 
 The frame is the view of one seat. In a LAN room the idle seat gets an empty legal list. A stale client cannot apply a command against a state it has not seen. The host compares the frame ID in the intent with the newest token of that connection. A mismatch is an error with a new frame. The client does not calculate, get, or send a state hash (DR-04).
 
-NFR-02 measures the time from the host's receipt of an intent to the client's receipt of the next frame. The measurement is on localhost, in the Playwright test (TC-11). That time includes the core's apply, the view build, the frame build, and the transport. It does not include the browser render.
+NFR-02 measures the time from the host's receipt of an intent to the client's receipt of the next frame. The measurement is on localhost, in a host test with a window client (TC-11). That time includes the core's apply, the view build, the frame build, and the transport. It does not include the render of the window.
 
 <!-- AI review 20260907-163721: openai, what NFR-02 measures -->
 
@@ -665,7 +660,9 @@ Mitigation: the host uses `websockets` with the selector loop policy on Windows,
 
 ### 8.1 The package for players, and the collection of played games (2026-10-27)
 
-The decision: the package is a PyInstaller folder for each system (`tools/package.py`), with the launcher as its entry (`slcli.frozen_main`, `slwindow.launcher`). The packaged game sends each game that a person played to a collector (`slcollect`, `sl-cli collect serve`). It sends only when the player agreed at the first start and has a player key. The first collector is `tars.uberadmin.com:5170` (owner, 2026-10-27). An Internet collector with its own name comes when the game is published.
+The decision: the package is a PyInstaller folder for each system (`tools/package.py`), with the launcher as its entry (`slcli.frozen_main`, `slwindow.launcher`). The packaged game sends each game at its end to a collector (`slcollect`, `sl-cli collect serve`), in each mode: person against person, person against computer, and computer against computer.
+
+It sends only when the player agreed at the first start and has a player key. The first collector is `tars.uberadmin.com:5170` (owner, 2026-10-27). An Internet collector with its own name comes when the game is published.
 
 The launcher (`slwindow/launcher.py`) is `sl-cli launch`, and it is the entry of the package when the program gets no arguments (`slcli/frozen_main.py`). With arguments, the same program is `sl-cli`. The launcher shows the consent question one time, and then it shows a menu:
 
@@ -678,9 +675,25 @@ Play starts the game window as a second process of the same program (`launcher.g
 
 The record is the save file of the host (`slhost.savegame`). A game is its seed, its switches, and its command log, and each command line has its source. Thus the save file is sufficient for the training: the trainer makes each position, each legal list, and each decision of a person again through the core. The collector does not keep a second format.
 
-The wire is HTTP. Each `POST /v1/games` has the key name, a time, a nonce, and an HMAC-SHA256 (`slcollect.wire`). The HMAC covers the method, the path, the time, the nonce, and the hash of the body. The collector refuses a time more than 600 s from its clock and a nonce that it saw. Each player has a key of their own (`slcollect.keys`), so the owner can revoke one key.
+The wire is plain TCP with no HTTP (owner, 2026-11-28, protocol 3). The collector has an X25519 key pair. The private key stays on the collector, and each copy of the game has the public key. One connection carries one packet: the game sends the packet and closes its side, and the collector sends one sealed answer and closes.
 
-The collector plays each game again (`slcollect.verify`) and keeps it in `games/` when each hash agrees, or in `unverified/` when not. A game with no command of a person is refused. A resumed game comes again with more lines, and the collector keeps the longer file when the older one is the start of it.
+The packet is sealed to the public key: an ephemeral X25519 key, HKDF-SHA256, and ChaCha20-Poly1305 (`slcollect.wire`). In the seal are the key name, a time, a nonce, an HMAC-SHA256, and the upload. The HMAC covers the key name, the time, the nonce, and the hash of the upload. The collector refuses a time more than 600 s from its clock and a nonce that it saw. Each player has a key of their own (`slcollect.keys`), so the owner can revoke one key.
+
+The collector drops each packet that does not open into an authentication line and an upload. It closes the connection and sends no byte: no banner, no status, and no error text.
+
+Why: the owner wants less scan and attack traffic on the service (owner, 2026-11-28). A scanner that gets no answer finds no service. The collector does one decryption for it and no more work. The answer to a packet that opens is sealed with the session key of that packet.
+
+Why no HTTP: an earlier version used HTTP, so that the game could use `urllib` and a TLS proxy could go in front. The seal replaces TLS, and an HTTP server puts a request parser in front of the decryption. The owner told the project to make a listener with no banner. Thus the collector reads bytes to the half close and parses nothing before the decryption. asyncio holds the connections, and a pool of threads does the decryption and the replay.
+
+The alternative was TLS with a proxy in front of the collector. TLS answers each scanner with a handshake and a certificate, so a scanner can see the service. Where the seal breaks: the public key is in each copy of the game, so a person with the game can seal a packet. The HMAC of the player key, the bounds, the replay check, and the quotas stop those packets.
+
+The seal does not stop the packets that arrive at the port. The service mode loads nftables limits for each address. A new key pair stops each game that has the previous public key, so the deploy does not replace the private key. `docs/COLLECTOR.md` gives the steps to make, install, and replace the key pair.
+
+The limits for the Internet (security review, 2026-11-28): the collector limits the connections in total and for each address, and the read of each packet has a deadline. It parses an upload only after the player key, and each part of a game has limits. Each key has a rate, daily quotas, and one upload at a time. The verifier reads no file name from a header. The replays run in the threads of the collector, 5 at one time, and each one stops at 60 s of processor time. The body must be in the exact form of the client. The guard (`slcollect.guard`) blocks an address that probes the collector and suspends a key that sends what the client cannot make (owner, 2026-11-28).
+
+The nonces stay after a restart, and the index keeps a hash of the network address. For the Internet, the collector runs as a systemd service (`tools/collect_service.sh`): a user of its own, a sandbox, limits, a restart, and daily backups. `docs/COLLECTOR.md` gives each limit, the tests, and the risks that stay.
+
+The collector plays each game again (`slcollect.verify`) and keeps it in `games/` when each hash agrees, or in `unverified/` when not. A game with no command of a person is kept too, with `human_commands` 0 in the index (owner, 2026-11-27). The computer games give the load tests of the collector many concurrent games. A resumed game comes again with more lines, and the collector keeps the longer file when the older one is the start of it.
 
 Why: a player must have the game with no Python install, and the decisions of persons are necessary for the computer players. The save file and the replay check exist, so the collection adds only a signed upload and a store.
 
@@ -701,7 +714,8 @@ The mitigation:
 
 - The build of each system has the same script.
 - The upload names the package version, and `unverified/` keeps those games for a replay with the code of that version.
-- An Internet collector has TLS in front of it.
+- The seal keeps the key name and the game secret on the network, so TLS is not necessary for an Internet collector.
+- The service mode runs the collector as a user of its own in a sandbox, with a restart and daily backups.
 - The index records the key of each game, so the owner can remove the games of one key and revoke it.
 
 Privacy: the launcher shows the question one time before it sends (`slcollect.settings`, `consent`). A sent game has the scenario, the seed, the commands, the key name, and the package version. The collector also records the network address. The game saves each game on the disk of the player in all cases.
@@ -748,9 +762,9 @@ The 3D window has three more parts:
 
 Why: the owner told the project to open a window of its own on Windows and on Unix, and not a browser (slice 18). Then the owner told the project to make a board that turns, tilts, and zooms, with the height of the ground (2026-09-10). A window that speaks the host protocol keeps one host, one per-player view, and one secrecy test for each front end.
 
-The alternative: a window that imports the core and applies the rules itself. That window would be a second rules path, and AR-06 forbids it. The second alternative: the browser client only. The owner told the project to make a window that is not a browser.
+The alternative: a window that imports the core and applies the rules itself. That window would be a second rules path, and AR-06 forbids it. The second alternative: a browser client. The owner removed it on 2026-11-27, and the game plays in the 3D window only.
 
-Where it breaks: three front ends (the browser client, the 2D window, and the 3D window) must show the same game. The tree has an older browser client, and 28 tests of the client tables fail until the newer client comes in. A window also must show facts that the legal list does not give, for example the reach of a unit across more than one hex.
+Where it breaks: two front ends (the 2D window and the 3D window) must show the same game. A window also must show facts that the legal list does not give, for example the reach of a unit across more than one hex.
 
 Mitigation: the two windows share the modules above, and `tests/window/` and `tests/window3d/` test the two with real pixels. The 3D tests run offscreen, and `tests/window3d/conftest.py` stops them while a live `sl-cli window3d` runs. The host calculates the reach, the field of fire, and the refusals (`slhost/options.py`), so the window shows a fact of the core and calculates none.
 
@@ -1243,11 +1257,12 @@ Security: the threat model and the controls are in `REQUIREMENTS.md` section 3. 
 - The per-player view (section 4) and the host token in place of a client hash (section 8).
 - The provider allowlist in `sldata/providers.json` (SR-05), and the redaction of keys from logs and traces (`slagents.prompted.keys.redact`, SR-09).
 - The HMAC of a nonce on the farm, and the source hash compare (section 8.3). The farm runs no code from the network, and its wire carries no pickle.
-- The signed upload with a key for each player, the time window, and the nonce check of the collector (section 8.1).
+- The upload sealed to the public key of the collector, and the drop of each request that does not open (section 8.1).
+- The signed authentication with a key for each player, the time window, and the nonce check of the collector (section 8.1).
 
-Why: each control stops one path from the threat model, and each one is in the code at the boundary where the path crosses. Where it breaks: the LAN, the farm, and the collector use plain TCP or HTTP. A machine on the same network reads the traffic.
+Why: each control stops one path from the threat model, and each one is in the code at the boundary where the path crosses. Where it breaks: the LAN and the farm use plain TCP. A machine on the same network reads the traffic.
 
-Mitigation: the documents say that the LAN is trusted-party convenience (SR-03). The farm key does not go on the wire, and an Internet collector has TLS in front of it.
+Mitigation: the documents say that the LAN is trusted-party convenience (SR-03). The farm key does not go on the wire. Each collector upload is sealed, so a machine on the network cannot read it.
 
 Release controls: the served page has the GPL-3 section 7 notice and the link to the source (SR-06). It has the non-affiliation notice with the public title (SR-08). The release audit (`python tools/audit_release.py`) scans the tree, the archives, the fixtures, the screenshots, and the public run artifacts. It finds key files that git does not ignore, reference-mode data, rulebook text, card text, and images that `docs/images/MANIFEST.json` does not name (SR-07, TC-29).
 
@@ -1396,9 +1411,10 @@ Squad_Leader_AI/
     slfarm/                      protocol.py (the HMAC challenge, the job check), server.py (the
                                  farm host), client.py (the job sender and the PPO bridges),
                                  envwire.py (the PPO commands and decisions as checked JSON)
-    slcollect/                   the collection of played games (section 8.1): wire.py (the signed
-                                 upload), keys.py (a key for each player), verify.py (the replay
-                                 check), server.py (the collector), client.py (the uploader),
+    slcollect/                   the collection of played games (section 8.1): wire.py (the sealed
+                                 upload), keys.py (a key for each player and the collector key pair), verify.py (the replay
+                                 check), server.py (the collector), guard.py (the blocks of
+                                 addresses and keys that probe the collector), client.py (the uploader),
                                  settings.py (the data directory, the consent, the collector address)
     slwindow/                    the desktop window, a consumer of the host protocol
       app.py                     the window, the loop, the keys, and the pointer
@@ -1425,8 +1441,7 @@ Squad_Leader_AI/
       endgame.py                 the text of the end of a game ("You lost.") and the turn line
       victorytext.py             the text of the "Victory conditions" box
       launcher.py                the launcher of the package: the consent, the menu, the game process
-      theme.py                   the colours. The browser client holds the base tone of each
-                                 terrain, and a test compares the two files
+      theme.py                   the colours
     slwindow3d/                  the 3D window (Panda3D), the MVP front end; it uses the
                                  client, the overlay, the choice, and the theme of slwindow
       app.py                     the window, the camera, the keys, the pointer, and the panel
@@ -1451,14 +1466,6 @@ Squad_Leader_AI/
       run.py                     a campaign: a sequence of scenarios from one seed
       library.py                 the candidates of the 12 library slots (section 7.3)
     slcli/                       main.py, play.py, bench.py, tournament.py, gauntlet.py, gates.py, host_cmd.py, runs_cmd.py, boards_cmd.py, agents_cmd.py, cards_cmd.py, train.py, imitate_cmd.py, evolve.py, farm_cmd.py, shape_cmd.py, traces_cmd.py, finetune_cmd.py, campaign_cmd.py, library_cmd.py, window_cmd.py, window3d_cmd.py, worker_limit.py, collect_cmd.py, launch_cmd.py, frozen_main.py (the entry of the package)
-  client/                        TypeScript and Vite, with the canvas API and no other library
-    src/
-      board/                     geometry.ts and render.ts: the polygons, with the base tones of
-                                 slwindow/theme.py
-      counters/                  draw.ts and silhouettes.ts: the counters from data
-      views/                     commands.ts: the legal list
-      net/                       protocol.ts, protocol_schema.ts, socket.ts: the WebSocket client
-      log/                       panel.ts and rules.ts: the action log panel
   tests/
     conformance/                 JSON corpus by rule family, and the armor tables
     core/                        the action table, berserk, concealment, hidden contact, and rule fixes
@@ -1467,7 +1474,6 @@ Squad_Leader_AI/
     los/                         property tests
     bench/                       the throughput test
     perf/                        board documents of each scenario, for the measures of time
-    browser/                     Playwright
     lan/                         LAN rooms
     host/                        the annotations, the options, the save file, and the log streams
     secrecy/                     the per-player view
@@ -1544,7 +1550,7 @@ The tiers below are the plan of 2026-09-07 with the state of each on 2026-10-28.
 
 - v0.1, headless rules proof: `slcore` for rules 1 to 21, scenario 1, the first generator, the scripted agents v0 and v1, `slruns`, and the CLI `play` and `bench`. Also the conformance corpus, the determinism test, the command identity test, and the LOS property tests. Gate: TC-04, TC-05, TC-08, TC-09, TC-38. Built in slices 1 to 4.
 - <!-- AI review 20260907-163721: openai, the gate after scenario 1 -->
-- v0.2, browser hot seat: `slhost`, the browser client, the action log panel, the `los_request` path, the reference loader, and the zone resolution for scenario 1. Gate: BC-01, TC-23, TC-40. Built in slices 5 and 6.
+- v0.2, hot seat: `slhost`, the browser client (retired 2026-11-27), the action log panel, the `los_request` path, the reference loader, and the zone resolution for scenario 1. Gate: BC-01, TC-23, TC-40. Built in slices 5 and 6.
 - v0.3, scenarios and LAN: rules 22 to 27, scenarios 2 and 3A, concealment and the per-player view, LAN rooms, the secrecy test, the tournament, and the trace writer with `board_source`. Gate: TC-24, TC-34. Built in slices 7 and 8.
 - v0.4, agents that learn: the PettingZoo environment, PPO and the league, the prompted harness, and the tuned model pipeline with the trace control. Gate: TC-18, TC-20, TC-21, TC-35, TC-37, TC-39. TC-36 is a measurement.
 

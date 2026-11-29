@@ -16,10 +16,6 @@ tone is one of four, and a feature uses the ones it needs:
 - the base: the face of the feature
 - `_SHADE`: the face that turns away, and the shadow the feature throws
 - `_LINE`: the edge, which is darker than any of the three
-
-The browser client draws the same board with the same base tones and no shading, so a
-picture of one window and a picture of the other show one board. `client/src/board/
-render.ts` holds its copy of the base tones.
 """
 
 from __future__ import annotations
@@ -218,7 +214,7 @@ GHOST_FILL_ALPHA = 64
 
 # --------------------------------------------------------------------- the counters
 
-# The national colours of `client/src/counters/draw.ts`. Each is more saturated than the
+# The national colours of the counters. Each is more saturated than the
 # ground, and each counter has a dark edge, so a counter reads first on a green board.
 NATIONAL = {
     "german": (108, 122, 140),

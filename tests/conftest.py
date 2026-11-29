@@ -54,9 +54,6 @@ SLOW_TESTS = frozenset(
         "tests/boards/test_composition.py::test_a_game_on_a_composition_replays",
         "tests/boards/test_geomorphic.py::test_one_thousand_seeds_satisfy_the_edge_rules",
         "tests/boards/test_zone_setup.py::test_two_hundred_seeds_set_up_scenario_one_with_no_error",
-        "tests/browser/test_computer_vs_computer.py::test_two_computer_opponents_play_a_whole_game_in_the_browser",
-        "tests/browser/test_play_ui.py::test_a_person_plays_by_the_board_with_the_keys_and_the_helper",
-        "tests/browser/test_play_ui.py::test_a_terminal_error_stops_the_reconnect",
         "tests/engine/test_scenarios_2_and_3a.py::test_scenario_three_a_plays_the_whole_board_and_replays",
         "tests/engine/test_scenarios_2_and_3a.py::test_scenario_three_a_reaches_the_sewers",
         "tests/engine/test_scenarios_2_and_3a.py::test_scenario_two_plays_to_the_end_and_replays",
@@ -115,11 +112,7 @@ collect_ignore = sorted(LEFT_OUT)
 
 # Single tests of a module that runs on the base install, where the one test reads an
 # optional library. The test gets a skip that names the library.
-REQUIRES_TESTS: dict[str, tuple[str, ...]] = {
-    "tests/browser/test_render_constants.py::test_the_browser_and_the_window_print_the_counter_face_from_one_layout": (
-        "pygame",
-    ),
-}
+REQUIRES_TESTS: dict[str, tuple[str, ...]] = {}
 
 
 def pytest_terminal_summary(terminalreporter, exitstatus: int, config: pytest.Config) -> None:

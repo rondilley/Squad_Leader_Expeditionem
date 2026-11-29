@@ -1,10 +1,9 @@
-"""The release audit (SR-01, SR-06, SR-07, SR-08, TC-25, TC-28, TC-29).
+"""The release audit (SR-01, SR-07, TC-25, TC-29).
 
-One command answers the question the owner asks before a release: does this tree, and does
-the page it serves, hold anything that must not leave this machine?
+One command answers the question the owner asks before a release: does this tree hold
+anything that must not leave this machine?
 
-The audit reads the source tree, the built client, the fixtures, the screenshots, and the
-run artifacts. It gives one line for each finding and an exit code of 1 when it finds one.
+The audit reads the source tree, the fixtures, the screenshots, and the run artifacts. It gives one line for each finding and an exit code of 1 when it finds one.
 
 What it looks for:
 
@@ -18,8 +17,6 @@ What it looks for:
   edition or a section of a scenario card (TC-29, SR-07).
 - A board layout transcribed from the four printed boards: a board data file named after
   one of them (TC-29, FR-27).
-- The licence notice and the source link on the served page (TC-28, SR-06).
-- The brand as the name of the page (SR-08).
 
 The audit does not read `background/`. That directory is the owner's reference material,
 git does not record it, and its content is the reason the audit exists.
@@ -54,13 +51,6 @@ CARD_SECTION = re.compile(
 FENCE = re.compile(r"^\s*```")
 BLOCK_QUOTE = re.compile(r"^\s*>")
 PRINTED_BOARDS = re.compile(r"^board[1-4]\.json$", re.I)
-LICENCE_MARKERS = ("GPL-3", "GNU General Public License")
-SOURCE_MARKERS = ("Corresponding Source", "source code", "source:")
-BRAND_WORDS = ("Squad Leader", "Avalon Hill")
-NON_AFFILIATION = "not affiliated"
-# The owner named the public title on 2026-09-18. It is the one title that may hold a brand
-# word, and the page must still carry the non-affiliation notice (SR-08).
-PUBLIC_TITLE = "Squad Leader Expeditionem"
 
 
 @dataclass(frozen=True)
@@ -260,29 +250,6 @@ def check_boards(root: Path) -> list[Finding]:
     return found
 
 
-def check_page(root: Path, page: Path | None) -> list[Finding]:
-    """TC-28, SR-06, and SR-08: the notice, the source link, and the name of the page."""
-    found: list[Finding] = []
-    candidates = [page] if page else [root / "client" / "dist" / "index.html", root / "client" / "index.html"]
-    target = next((p for p in candidates if p and p.is_file()), None)
-    if target is None:
-        return [Finding("TC-28", "client/dist/index.html", 0, "there is no built page to audit")]
-    text = target.read_text(encoding="utf-8", errors="replace")
-    where = str(target.relative_to(root))
-    if not any(marker in text for marker in LICENCE_MARKERS):
-        found.append(Finding("TC-28", where, 0, "the page has no GPL-3 notice"))
-    if not any(marker in text for marker in SOURCE_MARKERS):
-        found.append(Finding("TC-28", where, 0, "the page has no link to the source"))
-    title = re.search(r"<title>(.*?)</title>", text, re.S)
-    if title and title.group(1).strip() != PUBLIC_TITLE:
-        for word in BRAND_WORDS:
-            if word.lower() in title.group(1).lower():
-                found.append(Finding("SR-08", where, 0, f"the title of the page uses {word!r} as the name"))
-    if any(word.lower() in text.lower() for word in BRAND_WORDS) and NON_AFFILIATION not in text.lower():
-        found.append(Finding("SR-08", where, 0, "the page names the brand and has no non-affiliation notice"))
-    return found
-
-
 def check_artifacts(root: Path, runs: Path) -> list[Finding]:
     """SR-10: a public run artifact that came from a reference-mode board."""
     found: list[Finding] = []
@@ -306,26 +273,24 @@ def check_artifacts(root: Path, runs: Path) -> list[Finding]:
     return found
 
 
-def audit(root: Path, runs: Path, page: Path | None) -> list[Finding]:
+def audit(root: Path, runs: Path) -> list[Finding]:
     return (
         check_keys(root)
         + check_images(root)
         + check_quotes(root)
         + check_boards(root)
-        + check_page(root, page)
         + check_artifacts(root, runs)
     )
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="The release audit of SR-07 and SR-08.")
+    parser = argparse.ArgumentParser(description="The release audit of SR-01 and SR-07.")
     parser.add_argument("--root", default=".", help="the tree to audit")
     parser.add_argument("--runs", default="runs", help="the run directory")
-    parser.add_argument("--page", default=None, help="the built page, when it is not in client/dist")
     parser.add_argument("--json", action="store_true", help="write the findings as JSON")
     args = parser.parse_args(argv)
     root = Path(args.root).resolve()
-    findings = audit(root, Path(args.runs) if Path(args.runs).is_absolute() else root / args.runs, Path(args.page) if args.page else None)
+    findings = audit(root, Path(args.runs) if Path(args.runs).is_absolute() else root / args.runs)
     if args.json:
         print(json.dumps([f.to_dict() for f in findings], indent=1))
     else:

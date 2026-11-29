@@ -31,6 +31,21 @@ def test_the_package_leaves_out_the_training_libraries_and_has_the_data():
     assert ("--collect-all", "panda3d") in pairs and "--windowed" in args
 
 
+def test_collector_json_has_the_address_and_the_public_key_of_the_collector(tmp_path, monkeypatch):
+    import json
+
+    from slcollect import settings as player_settings
+
+    package.write_extras(tmp_path, "collect.example.invalid:5170", "cd" * 32)
+    data = json.loads((tmp_path / "collector.json").read_text(encoding="utf-8"))
+    assert data == {"url": "collect.example.invalid:5170", "public_key": "cd" * 32}
+    monkeypatch.delenv("SL_COLLECTOR_KEY", raising=False)
+    monkeypatch.setattr(player_settings, "app_dir", lambda: tmp_path)
+    assert player_settings.collector_public_key() == bytes.fromhex("cd" * 32), "the game reads the key of collector.json"
+    package.write_extras(tmp_path, "http://x.invalid:1")
+    assert "public_key" not in json.loads((tmp_path / "collector.json").read_text(encoding="utf-8"))
+
+
 def test_a_key_file_in_the_package_stops_the_build(tmp_path):
     (tmp_path / "_internal").mkdir()
     package.check_no_keys(tmp_path)
@@ -71,6 +86,7 @@ def _tree(tmp_path: Path) -> Path:
     (tmp_path / "src" / "pkg" / "other.key.txt").write_text("k", encoding="utf-8")
     (tmp_path / "tools").mkdir()
     for rel in collect_deploy.FILES:
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / rel).write_bytes(b"line\r\n")
     return tmp_path
 

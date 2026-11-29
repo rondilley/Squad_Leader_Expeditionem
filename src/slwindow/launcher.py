@@ -41,8 +41,8 @@ LIBRARY_PREFIX = "lib"
 
 CONSENT_TEXT = (
     "Squad Leader Expeditionem saves each game that you play on this computer.",
-    "May the game also send your games against the computer and against other people to the",
-    "project's collection server? The computer players learn from them.",
+    "May the game also send your games to the project's collection server: against the computer,",
+    "against other people, and between two computer opponents? The computer players learn from them.",
     "A sent game has the scenario, the dice seed, and the commands of each side, with the name",
     "of your player key and the version of the game. The server also records the network address",
     "of your computer. A sent game has no other data about you.",
@@ -128,6 +128,7 @@ def upload(log: list[str]) -> None:
             player_settings.games_dir(),
             player_settings.collector_url(current),
             key,
+            player_settings.collector_public_key(),
             player_settings.data_dir() / "sent.json",
             player_settings.package_version(),
             quiet_seconds=0.0,

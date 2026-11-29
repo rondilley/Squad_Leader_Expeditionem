@@ -1,4 +1,5 @@
-"""The host command: one command starts the host and shows the address to open (OP-01).
+"""The host command: one command starts the host and shows the address that a 3D window
+connects to with `sl-cli window3d --connect ADDRESS --room-code CODE` (OP-01).
 
 The host writes each game to `runs/games/<game_id>.jsonl` as it goes (slice 4), and
 `--resume FILE` plays such a file again, checks each recorded hash, and goes on with it.
@@ -7,16 +8,12 @@ The host writes each game to `runs/games/<game_id>.jsonl` as it goes (slice 4), 
 from __future__ import annotations
 
 import asyncio
-import webbrowser
 from pathlib import Path
 from typing import Any
 
 from slcli.play import build_engine, make_agent
 from slhost import savegame
 from slhost.server import DEFAULT_HOST, DEFAULT_PORT, Host, use_selector_loop
-
-CLIENT_BUILD = Path("client") / "dist"
-
 
 WATCHABLE_DELAY = 0.25
 
@@ -48,12 +45,11 @@ def build_host(args: Any) -> Host:
     """The host the arguments name, with the game of the save file when there is one."""
     read_resume(args)
     engine = build_engine(args.scenario, args.board)
-    root = Path(args.client) if args.client else CLIENT_BUILD
     agents = {}
     names: dict[str, str] = {}
     if args.agents:
         # The fourth play mode: computer against computer. Each seat goes to an agent, and
-        # the browser is a watcher.
+        # a window is a watcher.
         listed = [name.strip() for name in args.agents.split(",")]
         if len(listed) != 2:
             raise ValueError(f"--agents takes two names, and {args.agents!r} has {len(listed)}")
@@ -77,7 +73,6 @@ def build_host(args: Any) -> Host:
         seed=args.seed,
         hot_seat=not args.lan,
         room_code=args.room_code,
-        client_root=root if root.is_dir() else None,
         allowed_origins=tuple(args.origin) if args.origin else (),
         strict_los=args.strict_los,
         agents=agents,
@@ -99,7 +94,7 @@ def run(args: Any) -> int:
     host = build_host(args)
     engine = host.engine
     agents = host.agents
-    url = f"http://{args.address}:{args.port}/?room={host.room.code}"
+    url = f"ws://{args.address}:{args.port}/"
     print(f"scenario {engine.scenario.id} on board {engine.board.name}")
     for seat, agent in agents.items():
         print(f"player {seat} ({engine.scenario.players()[seat]}) is the scripted agent {agent.name} v{agent.version}")
@@ -108,11 +103,7 @@ def run(args: Any) -> int:
     if host.game.save is not None:
         print(f"the game is saved to {host.game.save.path}")
     print(f"room code {host.room.code}")
-    print(f"open {url}")
-    if host.client_root is None:
-        print("the client is not built; run 'npm install' and 'npm run build' in client/")
-    if args.open_browser:
-        webbrowser.open(url)
+    print(f"connect a window: sl-cli window3d --connect {url} --room-code {host.room.code}")
     try:
         asyncio.run(host.run(args.address, args.port))
     except KeyboardInterrupt:
@@ -125,21 +116,20 @@ def run(args: Any) -> int:
 
 
 def add_parser(subparsers: Any) -> None:
-    p = subparsers.add_parser("host", help="start the local host and serve the browser client")
+    p = subparsers.add_parser("host", help="start a host with no window; 3D windows connect to it")
     p.add_argument("--scenario", default="s01_guards_counterattack")
     p.add_argument("--board", default=None)
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--address", default=DEFAULT_HOST)
     p.add_argument("--port", type=int, default=DEFAULT_PORT)
-    p.add_argument("--lan", action="store_true", help="two browsers on one network, one seat for each")
+    p.add_argument("--lan", action="store_true", help="two windows on one network, one seat for each")
     p.add_argument("--room-code", default=None, help="use this room code instead of a new one")
-    p.add_argument("--client", default=None, help="the directory of the built client")
     p.add_argument("--origin", action="append", help="an allowed WebSocket origin; repeat for more")
     p.add_argument("--agent", default=None, help="give one side to a computer opponent (FR-39)")
     p.add_argument(
         "--agents",
         default=None,
-        help="give each side to a computer opponent, as two names: v1,v2. The browser watches",
+        help="give each side to a computer opponent, as two names: v1,v2. A window watches",
     )
     p.add_argument(
         "--agent-delay",
@@ -151,7 +141,6 @@ def add_parser(subparsers: Any) -> None:
     p.add_argument("--agent-side", default=None, help="the side name the computer opponent holds; the second side by default")
     p.add_argument("--strict-los", action="store_true", help="answer a line of sight question only in a fire phase (rule 19.3)")
     p.add_argument("--traces", default=None, help="directory for the trace records of the game (FR-60)")
-    p.add_argument("--open-browser", action="store_true", help="open the address in a browser")
     p.add_argument("--no-odds", action="store_true", help="do not give the odds with each legal command")
     p.add_argument(
         "--no-auto-forced",

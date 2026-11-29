@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import mimetypes
 import secrets
 import sys
 import time
@@ -33,7 +32,6 @@ from types import SimpleNamespace
 from typing import Any, Iterable
 
 from websockets.asyncio.server import ServerConnection, serve
-from websockets.datastructures import Headers
 from websockets.exceptions import ConnectionClosed
 from websockets.http11 import Request, Response
 
@@ -384,7 +382,6 @@ class Host:
         seed: int,
         hot_seat: bool = True,
         room_code: str | None = None,
-        client_root: Path | None = None,
         allowed_origins: tuple[str, ...] = (),
         strict_los: bool = False,
         agents: dict[int, Any] | None = None,
@@ -421,7 +418,6 @@ class Host:
             watchers_only=self.self_playing,
         )
         self.attempts = rooms.Attempts()
-        self.client_root = client_root
         self.allowed_origins = allowed_origins
         self.strict_los = strict_los
         self.odds = odds
@@ -478,35 +474,14 @@ class Host:
         self.game.save = savegame.SaveFile(Path(path), header, list(lines))
         return len(lines)
 
-    # ------------------------------------------------------------ static files
+    # ------------------------------------------------------------ plain HTTP
 
-    def serve_file(self, connection: ServerConnection, request: Request) -> Response | None:
-        """Serve the built client. The WebSocket upgrade goes on untouched."""
+    def refuse_plain_http(self, connection: ServerConnection, request: Request) -> Response | None:
+        """The host speaks WebSocket only. The WebSocket upgrade goes on untouched, and a
+        plain HTTP request gets 426. The game has no browser client (owner, 2026-11-27)."""
         if request.headers.get("Upgrade", "").lower() == "websocket":
             return None
-        if self.client_root is None:
-            return connection.respond(HTTPStatus.NOT_FOUND, "no client is built; run npm run build in client/\n")
-        path = request.path.split("?")[0]
-        relative = "index.html" if path in ("/", "") else path.lstrip("/")
-        target = (self.client_root / relative).resolve()
-        try:
-            target.relative_to(self.client_root.resolve())
-        except ValueError:
-            return connection.respond(HTTPStatus.FORBIDDEN, "outside the client directory\n")
-        if not target.is_file():
-            target = self.client_root / "index.html"
-        if not target.is_file():
-            return connection.respond(HTTPStatus.NOT_FOUND, "the client is not built\n")
-        try:
-            body = target.read_bytes()
-        except OSError as exc:
-            return connection.respond(HTTPStatus.INTERNAL_SERVER_ERROR, f"cannot read the client file: {exc}\n")
-        kind = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
-        headers = Headers()
-        headers["Content-Type"] = kind
-        headers["Content-Length"] = str(len(body))
-        headers["Cache-Control"] = "no-store"
-        return Response(int(HTTPStatus.OK), "OK", headers, body)
+        return connection.respond(HTTPStatus.UPGRADE_REQUIRED, "this host speaks WebSocket only; connect with sl-cli window3d\n")
 
     # ------------------------------------------------------------- connections
 
@@ -1282,7 +1257,7 @@ class Host:
             self.handle,
             host,
             port,
-            process_request=self.serve_file,
+            process_request=self.refuse_plain_http,
             max_size=protocol.MAX_MESSAGE_BYTES,
             max_queue=MAX_QUEUE,
         ) as server:

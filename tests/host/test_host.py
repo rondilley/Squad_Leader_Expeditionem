@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import re
-from pathlib import Path
 
 import pytest
 from websockets.asyncio.client import connect
@@ -207,21 +206,23 @@ async def test_a_message_that_is_not_valid_leaves_the_host_up(engine):
         await manager.__aexit__(None, None, None)
 
 
-async def test_the_client_files_are_served_when_they_are_built(engine, tmp_path: Path):
-    (tmp_path / "index.html").write_text("<h1>client</h1>", encoding="utf-8")
-    host, manager, port = await open_host(engine, client_root=tmp_path)
+async def test_a_plain_http_request_gets_426(engine):
+    """The host serves no page. The game has no browser client (owner, 2026-11-27)."""
+    host, manager, port = await open_host(engine)
     try:
         import asyncio
+        import urllib.error
         import urllib.request
 
         def fetch(path: str) -> tuple[int, bytes]:
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}") as response:
-                return response.status, response.read()
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}") as response:
+                    return response.status, response.read()
+            except urllib.error.HTTPError as exc:
+                return exc.code, exc.read()
 
         status, body = await asyncio.to_thread(fetch, "/")
-        assert status == 200 and b"client" in body
-        status, _ = await asyncio.to_thread(fetch, "/anything")
-        assert status == 200, "an unknown path gives the page, so the client routes it"
+        assert status == 426 and b"WebSocket only" in body
     finally:
         await manager.__aexit__(None, None, None)
 

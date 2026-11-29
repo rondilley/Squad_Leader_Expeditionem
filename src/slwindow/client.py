@@ -1,7 +1,6 @@
 """The protocol client of the two desktop windows (the pygame window and the 3D window).
 
-The window is a consumer of the core in the same way the browser client is. It sends
-intents and it applies no rule (AR-06). The socket runs an asyncio loop on a thread of its
+The window is a consumer of the core. It sends intents and it applies no rule (AR-06). The socket runs an asyncio loop on a thread of its
 own, and the drawing loop reads a small record that the thread updates under a lock.
 
 Every boundary error is typed and carries the address, so a window that cannot reach a

@@ -1,7 +1,7 @@
 """Build the package of the game for players: one folder with the program, and an archive.
 
     python tools/package.py                       the package of this system
-    python tools/package.py --collector URL       another collection server
+    python tools/package.py --collector HOST:PORT --collector-key HEX    another collection server
 
 Run it on Windows for the Windows package and on Linux for the Linux package: PyInstaller
 does not build for another system. It needs the `package` extra and the game extras:
@@ -15,8 +15,8 @@ The output:
     dist/SquadLeaderExpeditionem-<version>-<system>.tar.gz     Linux
 
 The program (`SquadLeaderExpeditionem.exe` or `SquadLeaderExpeditionem`) is the launcher
-(`slcli.frozen_main`). The folder also has `collector.json` (the address of the collection
-server), `READ_ME_FIRST.txt` (from `tools/package_readme.txt`), `HOW_TO_PLAY.md` (from
+(`slcli.frozen_main`). The folder also has `collector.json` (the address and the public key
+of the collection server, docs/COLLECTOR.md), `READ_ME_FIRST.txt` (from `tools/package_readme.txt`), `HOW_TO_PLAY.md` (from
 `docs/PLAYER_GUIDE.md`), the licence, `THIRD_PARTY.txt`
 (from `tools/package_third_party.txt`), and `licenses/`, the licence texts of the third-party
 software. The build removes the files of `PRUNED`, which the game does not use. The training
@@ -39,13 +39,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 NAME = "SquadLeaderExpeditionem"
-DEFAULT_COLLECTOR = "http://tars.uberadmin.com:5170"
+DEFAULT_COLLECTOR = "tars.uberadmin.com:5170"
 # The packages of the tree. Each one goes in whole, because the registry and the windows
 # import some modules by name at run time.
 PACKAGES = ("slcli", "slcore", "sldata", "slagents", "slhost", "slwindow", "slwindow3d", "slcollect", "slboards", "slcampaign", "slcards", "slruns", "slfarm", "slshape")
 DATA_PACKAGES = ("sldata", "slhost", "slwindow3d")
 # The training libraries and the test tools: not in the package of a player.
-EXCLUDED = ("torch", "numpy", "gymnasium", "pettingzoo", "tensorboard", "transformers", "peft", "datasets", "accelerate", "playwright", "pytest", "hypothesis", "IPython", "matplotlib", "PIL", "tkinter")
+EXCLUDED = ("torch", "numpy", "gymnasium", "pettingzoo", "tensorboard", "transformers", "peft", "datasets", "accelerate", "pytest", "hypothesis", "IPython", "matplotlib", "PIL", "tkinter")
 # Files that `--collect-all` and `--collect-data` bring and the game does not use: the
 # examples, tests, and documents of pygame-ce (they hold third-party pictures and fonts), and
 # the FMOD audio plugin (not free software) and the Direct3D 9 plugin of Panda3D. The 3D
@@ -53,7 +53,7 @@ EXCLUDED = ("torch", "numpy", "gymnasium", "pettingzoo", "tensorboard", "transfo
 PRUNED = ("pygame/examples", "pygame/tests", "pygame/docs", "panda3d/*fmod*", "panda3d/*pandadx9*", "panda3d/d3dx9*")
 # The distributions whose licence files go in `licenses/`, and `tools/package_third_party.txt`
 # names each one.
-LICENSED = ("pyinstaller", "panda3d", "websockets", "werkzeug", "markupsafe")
+LICENSED = ("pyinstaller", "panda3d", "websockets", "werkzeug", "markupsafe", "cryptography", "cffi", "pycparser")
 
 
 def version() -> str:
@@ -94,8 +94,11 @@ def pyinstaller_args(dist: Path, work: Path) -> list[str]:
     return args
 
 
-def write_extras(folder: Path, collector: str) -> None:
-    (folder / "collector.json").write_text(json.dumps({"url": collector}, indent=1) + "\n", encoding="utf-8")
+def write_extras(folder: Path, collector: str, collector_key: str = "") -> None:
+    data = {"url": collector}
+    if collector_key:
+        data["public_key"] = collector_key
+    (folder / "collector.json").write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
     shutil.copyfile(ROOT / "tools" / "package_readme.txt", folder / "READ_ME_FIRST.txt")
     shutil.copyfile(ROOT / "docs" / "PLAYER_GUIDE.md", folder / "HOW_TO_PLAY.md")
     for name in ("LICENSE", "LICENSE.md", "COPYING"):
@@ -166,10 +169,23 @@ def archive(folder: Path) -> Path:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build the package of the game for players.")
-    parser.add_argument("--collector", default=DEFAULT_COLLECTOR, help="the address of the collection server")
+    parser.add_argument("--collector", default=DEFAULT_COLLECTOR, help="the address of the collection server, HOST:PORT")
+    parser.add_argument(
+        "--collector-key",
+        default="",
+        help="the public key of that server, 64 hex digits (sl-cli collect server-key show); default: the key in the game",
+    )
     parser.add_argument("--dist", default=str(ROOT / "dist"))
     parser.add_argument("--no-archive", action="store_true", help="build the folder only")
     args = parser.parse_args(argv)
+    if args.collector_key:
+        from slcollect.keys import KeyStoreError, parse_public_key
+
+        try:
+            args.collector_key = parse_public_key(args.collector_key).hex()
+        except KeyStoreError as exc:
+            print(f"--collector-key: {exc}", file=sys.stderr)
+            return 2
     try:
         import PyInstaller.__main__ as pyinstaller
     except ImportError:
@@ -180,7 +196,7 @@ def main(argv: list[str] | None = None) -> int:
     pyinstaller.run(pyinstaller_args(dist, work))
     folder = dist / NAME
     prune(folder)
-    write_extras(folder, args.collector)
+    write_extras(folder, args.collector, args.collector_key)
     write_licences(folder)
     check_no_keys(folder)
     print(f"the package folder is {folder}")

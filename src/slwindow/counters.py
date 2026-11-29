@@ -44,9 +44,7 @@ VEHICLE_SCALE = 1.25
 # renderer mirrors them for these armies (RV-10 section 2).
 FACES_RIGHT = frozenset({"russian"})
 
-# The layout of a face, as fractions of the printed face. `client/src/counters/draw.ts`
-# holds the same table, and `tests/browser/test_render_constants.py` compares the two, so
-# the browser and the window print one counter and not two (RV-10 section 3).
+# The layout of a face, as fractions of the printed face (RV-10 section 3).
 LAYOUT: dict[str, float] = {
     # a squad: two men side by side over one line of numbers
     "squad_figure_top": 0.06,

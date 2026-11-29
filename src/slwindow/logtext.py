@@ -1,14 +1,13 @@
 """The text of one action log entry in the two desktop windows (FR-06).
 
 Each entry shows the rule ID, what occurred, the hex, the units, the result, the dice, and
-each modifier with its cause, as the browser log does (`client/src/log/panel.ts`). The host
+each modifier with its cause. The host
 names the units and the sides in protocol version 2. For a version 1 entry the unit is
 its id, and the name from the view of the window where it has one.
 
-`EVENT_TEXT` gives each kind of entry a short text in the project's own words, and the
-same table is in the browser log. `tests/host/test_annotate_coverage.py` holds the table to
-each event kind the core emits, and it holds the two clients to the same text for the same
-entry. There is no rulebook text here.
+`EVENT_TEXT` gives each kind of entry a short text in the project's own words.
+`tests/host/test_annotate_coverage.py` holds the table to each event kind the core emits.
+There is no rulebook text here.
 
 The text comes from the fields of the entry and nothing else. It applies no rule (AR-06).
 """
@@ -249,9 +248,7 @@ def _flag(data: dict[str, Any], key: str, yes: str, no: str) -> str | None:
 def describe(entry: dict[str, Any], view: dict[str, Any] | None = None, tabletop: bool = False) -> str:
     """One line for one log entry, without the rule ID (the panel draws it first).
 
-    `tabletop` hides the dice and the modifiers and keeps the rule ID and the result, the
-    same switch as the browser log. `describe` in `client/src/log/panel.ts` gives the same
-    text for the same entry.
+    `tabletop` hides the dice and the modifiers and keeps the rule ID and the result.
     """
     data = entry.get("data") or {}
     if not isinstance(data, dict):

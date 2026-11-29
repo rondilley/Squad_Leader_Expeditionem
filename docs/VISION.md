@@ -15,7 +15,7 @@ In this document "the game" means the software this project builds. "Squad Leade
 
 By 2027-09 Ron plays the 1977 Squad Leader rules in the 3D window against a computer opponent. That opponent learned its tactics by self-play and from the games that persons played. The game shows a log for each action with the rule number, the dice, and the modifiers. The same engine runs three more ways: two humans at one screen, two windows on the LAN, and computer against computer for training and tournaments.
 
-The 3D window (`sl-cli window3d`) is the front end. The owner uses only it. It has a 2D camera and a 3D camera, and a hill stands up in three dimensions. The 2D window (`sl-cli window`) has the same play input. The browser client is older, and it gets no new features.
+The 3D window (`sl-cli window3d`) is the front end. The owner uses only it. It has a 2D camera and a 3D camera, and a hill stands up in three dimensions. The 2D window (`sl-cli window`) has the same play input. The game has no browser client (owner, 2026-11-27).
 
 Computer opponents come in four families. Scripted agents follow constant tactics with tunable parameters. Learned agents are neural networks that train by self-play on the owner's workstation. They get better from one generation to the next. Prompted model agents use local models or SaaS models through one provider interface, and the engine keeps them legal.
 
@@ -69,7 +69,7 @@ Mitigation: the engine encodes the official Q and A rulings with their reference
 
 ### Bet 2: One engine, many consumers, with a measured gate
 
-The claim: one rules core with no input or output is the engine for all consumers. The consumers are the two windows, the browser, the LAN host, the trainer, the model agent harness, replay, the farm hosts, and the collector. The core is deterministic from a seed and a command log.
+The claim: one rules core with no input or output is the engine for all consumers. The consumers are the two windows, the LAN host, the trainer, the model agent harness, replay, the farm hosts, and the collector. The core is deterministic from a seed and a command log.
 
 Why it is right: each consumer that a second engine would supply is a source of drift. The research found mature projects that ship one core to a browser and to Python. A conformance battery that each binding runs is the proven test strategy.
 
@@ -128,7 +128,7 @@ Theme: the game plays correctly in the 3D window, with all four play modes, and 
 The work runs in sequence: <!-- AI review 20260907-160656: gemini, xai, openai -->
 
 - v0.1: the headless rules proof and the throughput gate
-- v0.2: browser hot seat against a local host
+- v0.2: hot seat against a local host
 - v0.3: scenarios 2 and 3A with LAN
 - v0.4: the learning ladder and the model agents
 - the MVP (2026-10-10): a person plays a full game in the 3D window
@@ -169,7 +169,7 @@ End-of-year state:
 
 - The rule set is data-driven to the point where a gamette overlay (Cross of Iron first) is a data change plus a small code change. This is the owner's decision, not a commitment.
 - A community scenario format lets a player write a scenario card as data and share it.
-- Learned agents have a public Elo history, and a stranger can play the best one in a browser.
+- Learned agents have a public Elo history, and a stranger can play the best one in the packaged 3D window.
 
 ## 6. What the project does not build
 
@@ -188,7 +188,7 @@ Year-one anti-goals:
 Architecture anti-goals:
 
 - No second rules engine. One core, and each consumer uses it through a binding.
-- No JavaScript rules. The browser gets the core through a binding or through a thin client, not through a port. The 3D window and the 2D window are thin clients of the host in the same way.
+- No second rules engine. The 3D window and the 2D window are thin clients of the host.
 - No CRDT for game state. A wargame rejects moves. An authoritative host makes the decision.
 - No dice out of the core. One seeded generator, one command log, one state hash.
 
@@ -214,7 +214,7 @@ The learned agent beats each scripted bot in more than half of its games on each
 
 ### 7.3 At the end of year three
 
-A stranger plays the best learned agent in a browser. A community scenario written as data runs without a code change. The owner made a decision on the gamette overlay.
+A stranger plays the best learned agent in the packaged 3D window. A community scenario written as data runs without a code change. The owner made a decision on the gamette overlay.
 
 If these checkpoints land, this document survives. If one of them moves late by a large margin, this document is revised, not the work.
 

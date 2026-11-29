@@ -3,10 +3,17 @@
 # tools/collect_deploy.py copies the tree here (~/squad_leader_collect) and runs this script.
 # It stops the old collector, makes the venv, installs the tree (no extra: the collector
 # needs only the rules core and the host), and starts the collector on port 5170 in a process
-# group of its own. The games go to ~/squad_leader_collect_data, outside the code folder, so
+# group of its own. Each argument goes to `sl-cli collect serve`, for example
+# `--exempt-address 172.20.1.175` for a load test from this host. The collector drops each request that is not sealed to its public key
+# (slcollect.wire). The games go to ~/squad_leader_collect_data, outside the code folder, so
 # a deploy never touches them. The run succeeds only when the new process holds the port.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [ -f /etc/systemd/system/slcollect.service ]; then
+  echo "the collector is a system service (tools/collect_service.sh). The code is staged in $(pwd)."
+  echo "install it with: sudo bash $(pwd)/tools/collect_service.sh update"
+  exit 0
+fi
 PORT=5170
 DATA="$HOME/squad_leader_collect_data"
 
@@ -27,7 +34,8 @@ stop_group() {
 
 if [ -f collect.pid ]; then
   pid=$(cat collect.pid)
-  if kill -0 "$pid" 2>/dev/null; then
+  # A pid file can be stale and the number can belong to another program now: stop only a collector.
+  if [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null && tr '\0' ' ' < "/proc/$pid/cmdline" | grep -q "collect serve"; then
     echo "stopping the old collector ($pid)"
     stop_group "$pid"
   fi
@@ -59,14 +67,29 @@ chmod 700 "$DATA"
 if ! python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)'; then
   echo "ERROR python3 is older than 3.12"; exit 1
 fi
-if [ ! -x .venv/bin/python ]; then
+if [ ! -x venv/bin/python ]; then
   echo "making the venv"
-  python3 -m venv .venv || { echo "ERROR no venv; run: sudo apt install python3-venv"; exit 1; }
+  python3 -m venv venv || { echo "ERROR no venv; run: sudo apt install python3-venv"; exit 1; }
 fi
 echo "installing"
-.venv/bin/python -m pip install -q --disable-pip-version-check -e .
+# The versions of constraints.txt, so a deploy does not take a new release of a dependency.
+venv/bin/python -m pip install -q --disable-pip-version-check -e . -c constraints.txt
 
-setsid nohup .venv/bin/sl-cli collect serve --bind 0.0.0.0 --port "$PORT" --data "$DATA" --keys collect_keys.key.txt >> collect.log 2>&1 < /dev/null &
+# The key pair of the collector. The first install makes it, and a deploy never replaces it,
+# because a new key stops each game that has the old public key.
+if [ ! -f collector_server.key.txt ]; then
+  venv/bin/sl-cli collect server-key new --server-key collector_server.key.txt
+fi
+chmod 600 collector_server.key.txt
+
+# The log keeps one previous file of at most 50 MB.
+if [ -f collect.log ] && [ "$(stat -c %s collect.log)" -gt 52428800 ]; then
+  mv -f collect.log collect.log.1
+fi
+umask 077
+touch collect.log
+chmod 600 collect.log
+setsid nohup venv/bin/sl-cli collect serve --bind 0.0.0.0 --port "$PORT" --data "$DATA" --keys collect_keys.key.txt --server-key collector_server.key.txt "$@" >> collect.log 2>&1 < /dev/null &
 new=$!
 echo "$new" > collect.pid
 for i in $(seq 1 60); do

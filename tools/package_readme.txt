@@ -69,6 +69,9 @@ The scenario, the dice seed, and the commands of each side. Each command shows i
 or the computer gave it. The name of your player key, and the version of the game. The server also records the network
 address of your computer. A sent game has no other data about you.
 
+The game encrypts each sent game with the public key of the collection server, so only that
+server can read it.
+
 
 A game on your LAN
 

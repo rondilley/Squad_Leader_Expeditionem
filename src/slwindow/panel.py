@@ -6,7 +6,7 @@ did not send is not on the list, so the window cannot invent one (AR-06).
 The pygame window draws the panel on its surface, and the 3D window draws it to a texture,
 so the two windows have one panel. The list scrolls: the panel draws the rows that fit and
 moves them so the cursor stays on the screen (H7). The log shows the dice, the modifiers,
-the units, and the hexes of each entry, the same fields as the browser log (FR-06). After
+the units, and the hexes of each entry (FR-06). After
 the end of the game the panel shows the result, the conditions, and the losses of each
 side (the `game_over` message of protocol version 2).
 """

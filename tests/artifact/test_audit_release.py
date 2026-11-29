@@ -1,4 +1,4 @@
-"""The release audit (SR-01, SR-06, SR-07, SR-08, TC-25, TC-28, TC-29).
+"""The release audit (SR-01, SR-07, TC-25, TC-29).
 
 Each test builds a small tree that holds one problem, and asks the audit to find it. The
 last test runs the audit over this repository, which is the check the owner runs before a
@@ -10,19 +10,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
-
 from tools import audit_release as audit
-
-PAGE = """<html><head><title>{title}</title></head>
-<body><footer>{footer}</footer></body></html>
-"""
-NOTICE = (
-    'GPL-3 or later. The <a href="https://example.invalid/src">Corresponding Source</a> is '
-    "available. This project is not affiliated with, sponsored by, or endorsed by Hasbro or "
-    "Multi-Man Publishing."
-)
-
 
 def tree(root: Path, files: dict[str, str]) -> Path:
     for name, text in files.items():
@@ -98,50 +86,6 @@ def test_a_board_file_named_after_a_printed_board_is_a_finding(tmp_path: Path):
     assert "board1.json" in found[0].path
 
 
-# ------------------------------------------------- TC-28 and SR-08, the page it serves
-
-
-def test_a_page_with_no_notice_and_the_brand_as_its_name_gives_four_findings(tmp_path: Path):
-    page = tmp_path / "index.html"
-    page.write_text(PAGE.format(title="Squad Leader AI", footer="ready"), encoding="utf-8")
-    found = audit.check_page(tmp_path, page)
-    assert criteria(found) == ["TC-28", "TC-28", "SR-08", "SR-08"]
-
-
-def test_a_page_with_the_notice_and_a_name_of_its_own_is_clean(tmp_path: Path):
-    page = tmp_path / "index.html"
-    page.write_text(PAGE.format(title="Hex Infantry Combat", footer=NOTICE), encoding="utf-8")
-    assert audit.check_page(tmp_path, page) == []
-
-
-def test_the_public_title_the_owner_named_is_clean_with_the_notice(tmp_path: Path):
-    page = tmp_path / "index.html"
-    page.write_text(PAGE.format(title=audit.PUBLIC_TITLE, footer=NOTICE), encoding="utf-8")
-    assert audit.check_page(tmp_path, page) == []
-
-
-def test_the_public_title_without_the_notice_is_a_finding(tmp_path: Path):
-    page = tmp_path / "index.html"
-    body = 'GPL-3. <a href="src">Corresponding Source</a>.'
-    page.write_text(PAGE.format(title=audit.PUBLIC_TITLE, footer=body), encoding="utf-8")
-    assert criteria(audit.check_page(tmp_path, page)) == ["SR-08"]
-
-
-def test_a_page_that_names_the_brand_needs_the_non_affiliation_notice(tmp_path: Path):
-    page = tmp_path / "index.html"
-    body = 'GPL-3. <a href="src">Corresponding Source</a>. A game like Squad Leader.'
-    page.write_text(PAGE.format(title="Hex Infantry Combat", footer=body), encoding="utf-8")
-    found = audit.check_page(tmp_path, page)
-    assert criteria(found) == ["SR-08"]
-    assert "non-affiliation" in found[0].detail
-
-
-def test_a_tree_with_no_built_page_says_so(tmp_path: Path):
-    found = audit.check_page(tmp_path, None)
-    assert criteria(found) == ["TC-28"]
-    assert "no built page" in found[0].detail
-
-
 # ------------------------------------------------------- SR-10, the public run artifacts
 
 
@@ -188,12 +132,11 @@ def test_a_run_directory_that_is_not_there_is_not_a_finding(tmp_path: Path):
 
 
 def one_problem(tmp_path: Path) -> Path:
-    """A tree whose only problem is an image. The page and the ignore rule are in order."""
+    """A tree whose only problem is an image. The ignore rule is in order."""
     return tree(
         tmp_path,
         {
             ".gitignore": "*.key.txt\n",
-            "client/index.html": PAGE.format(title="Hex Infantry Combat", footer=NOTICE),
             "docs/board.png": "not a real image",
         },
     )
@@ -208,13 +151,7 @@ def test_the_command_gives_one_when_it_finds_something(tmp_path: Path, capsys):
 
 
 def test_the_command_gives_zero_when_the_tree_is_clean(tmp_path: Path, capsys):
-    tree(
-        tmp_path,
-        {
-            ".gitignore": "*.key.txt\n",
-            "client/index.html": PAGE.format(title="Hex Infantry Combat", footer=NOTICE),
-        },
-    )
+    tree(tmp_path, {".gitignore": "*.key.txt\n"})
     assert audit.main(["--root", str(tmp_path), "--runs", str(tmp_path / "runs")]) == 0
     assert "0 findings" in capsys.readouterr().out
 
@@ -227,9 +164,8 @@ def test_the_json_form_holds_the_criterion_of_each_finding(tmp_path: Path, capsy
     assert document[0]["path"].endswith("board.png")
 
 
-@pytest.mark.skipif(not Path("client/dist/index.html").is_file(), reason="the client is not built")
 def test_this_repository_holds_nothing_that_must_not_leave_the_machine():
-    """TC-25, TC-28, and TC-29 over the tree the owner is about to release."""
+    """TC-25 and TC-29 over the tree the owner is about to release."""
     root = Path(".").resolve()
-    found = audit.audit(root, root / "runs", None)
+    found = audit.audit(root, root / "runs")
     assert found == [], "\n".join(str(f) for f in found)

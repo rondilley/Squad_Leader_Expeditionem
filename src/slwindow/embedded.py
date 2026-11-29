@@ -1,8 +1,8 @@
 """A host inside the window's own process.
 
 `sl-cli window` with no address starts one. The window then reaches it over a socket on
-the loopback address, which is the same path the browser client takes, so the window keeps
-no rule of its own (AR-06). The port is chosen by the system, so two windows on one
+the loopback address, which is the same path a window on another computer takes, so the
+window keeps no rule of its own (AR-06). The port is chosen by the system, so two windows on one
 machine do not collide.
 """
 

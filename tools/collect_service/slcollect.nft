@@ -1,0 +1,20 @@
+# The connection limits of the collector port, for each source address. The service loads this
+# file at its start and deletes the table at its stop. ufw keeps its own rules; this table
+# only drops, before ufw (priority -10).
+#   - not more than 8 open connections from one address
+#   - not more than 30 new connections a minute from one address (a burst of 30)
+table inet slcollect
+delete table inet slcollect
+table inet slcollect {
+	set conn4 { type ipv4_addr; flags dynamic; }
+	set conn6 { type ipv6_addr; flags dynamic; }
+	set rate4 { type ipv4_addr; flags dynamic; timeout 5m; }
+	set rate6 { type ipv6_addr; flags dynamic; timeout 5m; }
+	chain input {
+		type filter hook input priority -10; policy accept;
+		tcp dport 5170 ct state new add @conn4 { ip saddr ct count over 8 } drop
+		tcp dport 5170 ct state new add @conn6 { ip6 saddr ct count over 8 } drop
+		tcp dport 5170 ct state new update @rate4 { ip saddr limit rate over 30/minute burst 30 packets } drop
+		tcp dport 5170 ct state new update @rate6 { ip6 saddr limit rate over 30/minute burst 30 packets } drop
+	}
+}

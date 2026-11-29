@@ -1,10 +1,15 @@
-"""The uploader of the packaged game: it sends each saved game that a person played.
+"""The uploader of the packaged game: it sends each saved game at the end of the game.
 
-`send_pending` reads the save directory, and for each game with a decision of a person that
-the collector does not have in full, it sends the file. `sent.json` in the data directory
+`send_pending` reads the save directory, and for each game that the collector does not have
+in full, it sends the file. Each mode goes: person against person, person against computer,
+and computer against computer (owner, 2026-11-27). `sent.json` in the data directory
 holds the count of lines that the collector has of each game, so a game that the player
 resumed goes again with its new lines. A network error leaves the game for the next try:
 the launcher tries at its start and after each game.
+
+Each request is sealed to the public key of the collector (`wire`, protocol 2). A collector
+that has another key drops the request with no answer, so the report says that the key of
+the collector can be wrong.
 
 The uploader never stops the game. Each error is a line of the report.
 """
@@ -13,19 +18,18 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import time
-import urllib.error
-import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from slcollect import wire
 from slcollect.keys import PlayerKey
-from slcollect.verify import human_count
 from slhost.savegame import SaveFileError, load
 
-TIMEOUT_SECONDS = 20.0
+# The collector can wait for a replay slot before it answers.
+TIMEOUT_SECONDS = 120.0
 # A save file that changed in the last seconds can be a game in play.
 QUIET_SECONDS = 30.0
 
@@ -66,33 +70,47 @@ def _write_sent(path: Path, sent: dict[str, Any]) -> None:
     os.replace(temporary, path)
 
 
-def post(url: str, key: PlayerKey, body: bytes, timeout: float = TIMEOUT_SECONDS) -> tuple[int, dict[str, Any]]:
-    """One signed POST. Gives the status and the answer; a network error is an `OSError`."""
-    request = urllib.request.Request(
-        url.rstrip("/") + wire.PATH_GAMES, data=body, method="POST", headers=wire.signed_headers(key.name, key.secret, body)
-    )
+class Dropped(ConnectionError):
+    """The collector closed the connection with no answer: it could not open the packet."""
+
+
+def post(url: str, key: PlayerKey, server_public: bytes, body: bytes, timeout: float = TIMEOUT_SECONDS) -> tuple[int, dict[str, Any]]:
+    """Send one sealed packet and read the sealed answer. Gives the status and the answer.
+    A network error is an `OSError`, and a close with no answer is `Dropped`."""
+    host, port = wire.parse_address(url)
+    packet, session = wire.seal_request(server_public, wire.encode_request(key.name, key.secret, body))
+    with socket.create_connection((host, port), timeout=timeout) as connection:
+        connection.sendall(packet)
+        connection.shutdown(socket.SHUT_WR)
+        chunks: list[bytes] = []
+        total = 0
+        while chunk := connection.recv(65536):
+            total += len(chunk)
+            if total > wire.MAX_ANSWER:
+                return 0, {"error": "the answer of the collector is too long"}
+            chunks.append(chunk)
+    text = b"".join(chunks)
+    if not text:
+        raise Dropped("the collector closed the connection with no answer")
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            status, text = response.status, response.read()
-    except urllib.error.HTTPError as exc:
-        status, text = exc.code, exc.read()
-    try:
-        answer = json.loads(text.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
-        answer = {"error": f"the collector gave a body that is not JSON (status {status})"}
-    return status, answer if isinstance(answer, dict) else {"error": "the answer is not an object"}
+        answer = wire.open_answer(session, text)
+    except wire.WireError:
+        return 0, {"error": "the answer of the collector does not open"}
+    status = answer.get("status")
+    return (status if isinstance(status, int) else 0), answer
 
 
 def send_pending(
     save_dir: Path,
     url: str,
     key: PlayerKey,
+    server_public: bytes,
     sent_file: Path,
     package: str,
     quiet_seconds: float = QUIET_SECONDS,
     now: float | None = None,
 ) -> UploadReport:
-    """Send each game of `save_dir` with a decision of a person that the collector does not have."""
+    """Send each game of `save_dir` that the collector does not have in full."""
     report = UploadReport()
     now = time.time() if now is None else now
     sent = _read_sent(sent_file)
@@ -107,15 +125,20 @@ def send_pending(
         record = sent.get(game_id, {})
         if isinstance(record, dict) and record.get("lines") == len(lines):
             continue
-        if human_count(lines) == 0:
-            continue
         body = wire.encode_upload([header, *lines], package)
         if len(body) > wire.MAX_BODY:
             report.refused.append(f"{game_id}: larger than the collector takes")
             sent[game_id] = {"lines": len(lines), "status": "too large"}
             continue
         try:
-            status, answer = post(url, key, body)
+            status, answer = post(url, key, server_public, body)
+        except wire.WireError as exc:
+            report.stopped = f"the collector address is not valid: {exc}"
+            break
+        except (Dropped, ConnectionResetError) as exc:
+            report.errors.append(f"{game_id}: {exc}")
+            report.stopped = f"the collector at {url} dropped the request: its public key is not the key that this game has"
+            break
         except OSError as exc:
             report.errors.append(f"{game_id}: {exc}")
             report.stopped = f"the collector at {url} did not answer"

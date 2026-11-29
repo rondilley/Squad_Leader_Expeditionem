@@ -45,6 +45,12 @@ websockets, Werkzeug, MarkupSafe (the network code of the host)
   Licence: BSD-3-Clause.
   Files: licenses/websockets/, licenses/werkzeug/, licenses/markupsafe/
 
+cryptography, cffi, pycparser (the encryption of the sent games)
+  Licence: cryptography is Apache-2.0 or BSD-3-Clause, and this package uses it under
+  BSD-3-Clause. Its binary module has OpenSSL in it (Apache-2.0). cffi is MIT-0.
+  pycparser is BSD-3-Clause.
+  Files: licenses/cryptography/, licenses/cffi/, licenses/pycparser/
+
 Microsoft Visual C++ runtime and the Universal C Runtime (Windows only)
   The files VCRUNTIME140.dll, MSVCP140.dll, ucrtbase.dll, and api-ms-win-*.dll.
   Microsoft lets a person redistribute these files with a program.

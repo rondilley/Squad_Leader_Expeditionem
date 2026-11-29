@@ -14,8 +14,7 @@ from typing import Iterable, Sequence
 
 # The lattice: a hex is two units of x from its centre to a left or right vertex, and one
 # unit of y. A y unit stands for the square root of three, which is the constant that makes
-# the six sides of the hexagon the same length. `client/src/board/geometry.ts` reads the
-# same constant, so the two consumers draw the same shape.
+# the six sides of the hexagon the same length.
 ROOT_THREE = math.sqrt(3.0)
 VERTEX_OFFSETS = ((2, 0), (1, 1), (-1, 1), (-2, 0), (-1, -1), (1, -1))
 

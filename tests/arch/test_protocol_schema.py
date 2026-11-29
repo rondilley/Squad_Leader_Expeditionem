@@ -1,26 +1,20 @@
 """The shared protocol schema (Slice 9 item 5).
 
 `slhost.protocol` is the one source of the protocol names. The tool
-`tools/make_protocol_schema.py` writes the schema file and the TypeScript module that
-the client imports. These tests make the files again and compare them. They also examine
-that the client protocol file has no hand copy of a name and that the builders of the
-host give the field names of the schema.
+`tools/make_protocol_schema.py` writes the schema file. These tests make the file again
+and compare it. They also examine that the builders of the host give the field names of
+the schema.
 """
 
 from __future__ import annotations
 
 import importlib.util
 import json
-import re
 from pathlib import Path
-
-import pytest
 
 from slhost import protocol, rooms
 
 ROOT = Path(__file__).resolve().parents[2]
-CLIENT_PROTOCOL = ROOT / "client" / "src" / "net" / "protocol.ts"
-CLIENT_SOCKET = ROOT / "client" / "src" / "net" / "socket.ts"
 
 
 def load_tool():
@@ -31,27 +25,11 @@ def load_tool():
     return module
 
 
-def schema_values() -> set[str]:
-    doc = protocol.schema()
-    values: set[str] = set()
-    for key in ("client_messages", "host_messages", "statuses", "error_codes", "controllers", "seats"):
-        values.update(doc[key].values())
-    values.update(doc["terminal_codes"])
-    return values
-
-
 def test_schema_json_is_current():
     tool = load_tool()
     text = tool.json_text()
     assert tool.JSON_PATH.read_text(encoding="utf-8") == text, "run python tools/make_protocol_schema.py"
     assert json.loads(text) == json.loads(json.dumps(protocol.schema()))
-
-
-def test_schema_module_of_client_is_current():
-    if not CLIENT_PROTOCOL.exists():
-        pytest.skip("the client tree is not in this checkout")
-    tool = load_tool()
-    assert tool.TS_PATH.read_text(encoding="utf-8") == tool.ts_text(), "run python tools/make_protocol_schema.py"
 
 
 def test_check_mode_finds_a_stale_file(tmp_path):
@@ -63,30 +41,6 @@ def test_check_mode_finds_a_stale_file(tmp_path):
     bad.write_text("{}\n", encoding="utf-8")
     files = {good: tool.json_text(), bad: tool.json_text(), missing: tool.json_text()}
     assert tool.stale(files) == [bad, missing]
-
-
-def string_literals(source: str) -> list[str]:
-    """The string literals of a TypeScript text, with the comments removed."""
-    code = re.sub(r"//[^\n]*", "", source)
-    code = re.sub(r"/\*.*?\*/", "", code, flags=re.S)
-    return re.findall(r'"([^"\\]*)"', code)
-
-
-def test_client_protocol_has_no_hand_copied_names():
-    if not CLIENT_PROTOCOL.exists():
-        pytest.skip("the client tree is not in this checkout")
-    names = schema_values()
-    for path in (CLIENT_PROTOCOL, CLIENT_SOCKET):
-        copies = sorted(set(string_literals(path.read_text(encoding="utf-8"))) & names)
-        assert copies == [], f"{path.name} has a hand copy of a protocol name: {copies}"
-    text = CLIENT_PROTOCOL.read_text(encoding="utf-8")
-    assert 'from "./protocol_schema"' in text
-    assert "SCHEMA.terminal_codes" in text
-
-
-def test_literal_scan_finds_a_copy():
-    sample = 'export type S = "your_turn" | "waiting"; // "room_code" in a comment\n'
-    assert sorted(set(string_literals(sample)) & schema_values()) == ["waiting", "your_turn"]
 
 
 def test_builders_give_the_schema_fields():

@@ -2,7 +2,7 @@
 
 The repository name is `Squad_Leader_AI`. The public title of the game is Squad Leader Expeditionem. The window captions show that title.
 
-An edition of the 1977 Avalon Hill board game Squad Leader, with the 4th edition rules. It has a rules engine that shows the rule number for each result, and computer opponents that learn. It plays in a browser or in a window of its own on Windows and on Unix.
+An edition of the 1977 Avalon Hill board game Squad Leader, with the 4th edition rules. It has a rules engine that shows the rule number for each result, and computer opponents that learn. It plays in a 3D window of its own on Windows and on Linux.
 
 This project is not affiliated with, sponsored by, or endorsed by Hasbro or Multi-Man Publishing. It ships no Avalon Hill art, scans, board layouts, or rulebook text.
 
@@ -17,9 +17,9 @@ and the collection of played games"). From the source tree, install the game wit
 command, and then start a game against the computer:
 
 ```
-python -m venv .venv
-# Linux or macOS:     source .venv/bin/activate
-# Windows PowerShell: .venv\Scripts\Activate.ps1
+python -m venv venv
+# Linux or macOS:     source venv/bin/activate
+# Windows PowerShell: venv\Scripts\Activate.ps1
 python -m pip install -e ".[play]"
 
 sl-cli launch
@@ -40,6 +40,13 @@ sl-cli window3d --scenario lib01_grain_office --agent hard
 - On Windows, `play.bat` at the top of the tree starts `lib01_grain_office` against the
   `normal` opponent. `resume.bat` continues the newest saved game in `runs/games/`. Type
   `.\play.bat` or `.\resume.bat` in PowerShell, with no options.
+- On Linux, `./play.sh` and `./resume.sh` do the same. They save each game to
+  `~/.local/share/squad-leader-expeditionem/games`. At the end of the game, in each mode, they
+  send the saved games to the collector on tars (`172.20.1.175:5170`) with the key in
+  `rondilley.key.txt`. Without the key file, the game plays and saves, and sends nothing.
+  `--test` uses the test key `motivator.key.txt` and the data directory
+  `~/.local/share/squad-leader-expeditionem-test`, so the test games stay apart. Each other
+  argument goes to `sl-cli window3d`, for example `./play.sh --test --agents v1,v2`.
 - `--no-briefing` starts the game with no scenario card.
 
 The game saves after each command to `runs/games/<game_id>.jsonl`. The window gives the
@@ -86,7 +93,7 @@ A player sees that player's own units. A concealed enemy is a counter. A hidden 
 
 The boards come from a generator in the 1977 look, and the counters are new art from the 1977 values.
 
-Four play modes: two humans at one screen, or two clients on one LAN with a room code. Also a human against a computer opponent, and two computer opponents in a headless tournament. A client is the 3D window, the 2D window, or a browser. The 3D window is the primary front end.
+Four play modes: two humans at one screen, or two clients on one LAN with a room code. Also a human against a computer opponent, and two computer opponents in a headless tournament. A client is the 3D window or the 2D window. The 3D window is the primary front end.
 
 Four families of computer opponent, behind one interface:
 
@@ -99,8 +106,7 @@ Four families of computer opponent, behind one interface:
 
 ```mermaid
 flowchart LR
-    Client[Browser client] --> Host[Local host]
-    Window[Desktop window] --> Host
+    Window[Desktop window] --> Host[Local host]
     Window3D[3D window] --> Host
     Host --> Core[Rules core]
     Trainer[RL trainer] --> Core
@@ -115,9 +121,9 @@ The core gets a state and a command and gives a new state, the events with their
 
 | Component | Target |
 |---|---|
-| Owner workstation | Windows 11, one NVIDIA GPU. Linux also supported. |
+| Owner machines | Windows 11 with one NVIDIA GPU, and Ubuntu 26.04 on tars with an AMD Radeon 8060S (ROCm) |
 | Core, host, trainer, harness | Python 3.12 or a subsequent version |
-| Client | The 3D window with Panda3D and the 2D window with pygame-ce, on Windows and on Linux. Also a browser client in TypeScript and Vite |
+| Client | The 3D window with Panda3D and the 2D window with pygame-ce, on Windows and on Linux. The game has no browser client (owner, 2026-11-27) |
 | Local models | An OpenAI-compatible server (llama-server, Ollama, vLLM, LM Studio) on the LAN |
 | SaaS models | Claude, OpenAI, Gemini, xAI, and Mistral (`src/sldata/providers.json`) |
 | Training | PPO in raw torch on one GPU. A LoRA fine-tune of a 7B to 14B model on one GPU |
@@ -127,9 +133,9 @@ The core gets a state and a command and gives a new state, the events with their
 The commands:
 
 ```
-python -m venv .venv
-# Linux or macOS:     source .venv/bin/activate
-# Windows PowerShell: .venv\Scripts\Activate.ps1
+python -m venv venv
+# Linux or macOS:     source venv/bin/activate
+# Windows PowerShell: venv\Scripts\Activate.ps1
 python -m pip install -e ".[dev]"
 python -m pytest tests/
 
@@ -141,38 +147,39 @@ python -m pip install -e ".[desktop]"
 ```
 
 The other extras of `pyproject.toml`: `play` (the two windows), `view3d` (Panda3D only),
-`browser` (Playwright, for `tests/browser/`), `shape` (`sl-cli shape`), `finetune`
+`shape` (`sl-cli shape`), `finetune`
 (`sl-cli finetune`), and `package` (PyInstaller, for `tools/package.py`).
 
-The first run of `pytest tests/` has some failures in the tests that compare the windows
-with the browser client (`tests/browser/test_render_constants.py`, `test_play_ui.py`,
-`test_strict_status.py`, `tests/host/test_annotate_coverage.py`, and
-`tests/window/test_road_sides.py`). The browser client in `client/src/` is older than the
-windows, and these tests stay unsatisfactory until the newer client comes in. A test of
-`tests/browser/` also has to have the `browser` extra and `python -m playwright install
-chromium`.
+`tests/artifact/test_audit_release.py` gives a failure while `dist/` holds a package,
+because the package folder has the small `.gif` icons of Panda3D. The licence test of
+`tests/collect/test_package_tools.py` gives a failure when the `package` extra is not
+installed.
 
 On Ubuntu and on Debian, `python` is not a command. Use `python3`, and install the two
 packages that make a virtual environment:
 
 ```
 sudo apt install python3-venv python3-pip
-python3 -m venv .venv
-source .venv/bin/activate
+python3 -m venv venv
+source venv/bin/activate
 python3 -m pip install -e ".[dev,desktop,view3d]"
 ```
 
-On a machine with no NVIDIA card, install the processor build of torch. The default
-wheel of torch adds about four gigabytes of CUDA libraries that such a machine cannot
-use:
+On a machine with an AMD GPU (tars, a Radeon 8060S, gfx1151), install the ROCm build of
+torch. The device name is `cuda` also for ROCm, so `--device cuda` uses the AMD GPU:
+
+```
+python3 -m pip install --index-url https://download.pytorch.org/whl/rocm7.2 torch
+python3 -m pip install numpy pettingzoo gymnasium tensorboard
+```
+
+On a machine with no GPU, install the processor build of torch. The default wheel of
+torch adds about four gigabytes of CUDA libraries that such a machine cannot use:
 
 ```
 python3 -m pip install --index-url https://download.pytorch.org/whl/cpu torch
 python3 -m pip install numpy pettingzoo gymnasium tensorboard
 ```
-
-The browser client is in `client/dist`, and the host serves it. Node is necessary only
-to build the client again (`cd client && npm install && npm run build`).
 
 Then play, measure, and compare:
 
@@ -198,10 +205,11 @@ sl-cli train --scenario s04_armor_probe --player 0 --opponents v7 --jump-start v
 sl-cli window --scenario s04_armor_probe --agents v1,v2
 ```
 
-`sl-cli window` opens a window of its own with no browser. With no address it starts a
-host in the same process. It then connects to that host on the loopback address, which is
-the path the browser client takes. `--connect ws://host:port/ --room-code CODE` connects to
-a host that operates at this time.
+`sl-cli window` and `sl-cli window3d` open a window of their own. With no address, the
+window starts a host in the same process. It then connects to that host on the loopback
+address, which is the same path that a window on a different computer uses. `--connect ws://host:port/
+--room-code CODE` connects to a host that operates at this time, for example a host that
+`sl-cli host` started. The host speaks WebSocket only, and it gives no web page.
 
 The 2D window has the menu of a unit (a right click, or Ctrl and Space) and the Undo
 button of the panel, as the 3D window has. A unit of your side in focus shows its pale
@@ -238,7 +246,7 @@ what the tree holds.
 
 An agent name can name a nation and a parameter study. `v7:german` and `v7[loss_scale=8]` are names the play, host, window, campaign, and gate commands accept. A bad name gives a failure in `make_agent`, and the message names that name.
 
-The welcome message has `strict_los`. The browser shows that flag as text. The page has no mode control, and the client does not send a mode. In strict mode the host answers a line of sight question only in a fire phase (rule 19.3).
+The welcome message has `strict_los`. The window does not send a mode. In strict mode the host answers a line of sight question only in a fire phase (rule 19.3).
 
 A learned snapshot from 2026-09-22 or earlier does not load. The observation uses the player view, and the policy has a fourth head for two commands that share a unit, an action, and a hex.
 
@@ -259,8 +267,10 @@ Build the package on each system. PyInstaller does not build for a different sys
 ```
 python -m pip install -e ".[play,package]"
 python tools/package.py                                   # the collector is tars.uberadmin.com:5170
-python tools/package.py --collector https://collect.example.org
+python tools/package.py --collector HOST:5170 --collector-key <64 hex digits>
 ```
+
+A package for a different collector must have the address and the public key of that collector. `docs/COLLECTOR.md` tells how to get the key.
 
 The output is `dist/SquadLeaderExpeditionem/` and an archive: `SquadLeaderExpeditionem-<version>-windows-x64.zip` or `...-linux-x64.tar.gz`. The Windows folder is 142 MB, and the archive is 58 MB. `--dist DIR` writes to a different folder, and `--no-archive` makes no archive. The package does not have torch or numpy, so the menu offers the scripted computer players only.
 
@@ -278,11 +288,16 @@ In a LAN game only the host computer has the save file, and it records the comma
 
 When the player agreed and has a player key, the launcher sends the games at its start and after each game. The collector checks the key, plays each game again through the core, and keeps it. When the hashes of a game do not agree with the replay (a different version of the rules), the game goes to a different folder.
 
+`docs/COLLECTOR.md` is the runbook of the collector. It tells how to install the collector as a service for the Internet. It tells how to make the key pair, give the public key to the game, and make and revoke player keys. It also tells how to operate the collector, how to do a test, how to replace a key pair, and the bounds of a game. In short:
+
 - Make a key for each player on the workstation: `sl-cli collect key add <name>`. The store is `collect_keys.key.txt`, and the player file is `collect_players/<name>/collect.key.txt`. Give the player that file. It goes next to the game executable. `sl-cli collect key revoke <name>` stops one key.
-- Install or update the collector on tars: `python tools/collect_deploy.py`. After a new key, `python tools/collect_deploy.py --keys-only` copies the store, and the collector reads it with no restart.
-- The collector listens on port 5170 and keeps the games in `~/squad_leader_collect_data` on the host: `games/` (verified), `unverified/`, and `index.jsonl`. `sl-cli collect status --data <folder>` gives the counts.
+- Copy the code to the collector host: `python tools/collect_deploy.py HOST`, or `python tools/collect_deploy.py --local` on the collector host. For the Internet, install it as a service: `sudo bash ~/squad_leader_collect/tools/collect_service.sh install` (a user of its own, a sandbox, limits, a restart, firewall limits, and daily backups). Without the service, the deploy starts a one-off collector for development.
+- After a new key, `python tools/collect_deploy.py --keys-only` copies the store. For the service, also run `sudo bash ~/squad_leader_collect/tools/collect_service.sh keys`. The collector reads the store with no restart.
+- The collector listens on TCP port 5170. The service keeps the games in `/var/lib/slcollect/data`, and the one-off collector in `~/squad_leader_collect_data`: `games/` (verified), `unverified/`, and `index.jsonl`. `sl-cli collect status --data <folder>` gives the counts.
 - To run a collector by hand: `sl-cli collect serve --data collected --keys collect_keys.key.txt --bind 0.0.0.0 --port 5170`. These are the default values. `--bind 127.0.0.1` keeps it on the local computer. `sl-cli collect key list` gives the names of the keys.
-- Each request has an HMAC with the player key, a time, and a nonce. The key does not go on the network. The server is plain HTTP. An Internet collector must have TLS in front of it.
+- The collector has a key pair. The private key `collector_server.key.txt` stays on the collector, and `tools/collect_server.sh` makes it at the first install. `sl-cli collect server-key new` makes one by hand. The game has the public key (`slcollect.settings.DEFAULT_COLLECTOR_PUBLIC_KEY`). `collector.json` ("public_key") or `SL_COLLECTOR_KEY` changes it. `sl-cli collect server-key show` gives the public key of a key file.
+- The collector speaks no HTTP. A connection carries one packet sealed to the public key of the collector (X25519, HKDF-SHA256, ChaCha20-Poly1305), and one sealed answer. Only the private key of the collector opens the packet. The collector closes each connection that does not open into a game upload, and sends no byte back. Thus a scanner gets no banner, no status, and no error text.
+- In the sealed packet, an HMAC with the player key, a time, and a nonce show who sent it. The player key does not go on the network. Each part of a game has limits, and the collector refuses a part that is not in its limits.
 - `sl-cli collect send` sends the saved games of a computer by hand. `sl-cli launch` starts the launcher from the source tree.
 
 A LAN game: the host selects "you are the host". The launcher shows the address of the computer and a room code, and the host window accepts connections on port 8731. The other person selects "join a game" and types the address and the code.
@@ -306,7 +321,7 @@ python tools/farm_deploy.py tars        # one host
 python tools/farm_deploy.py             # tars, case, kipp, and plex
 ```
 
-For each host, one ssh connection (`rdilley@<host>.uberadmin.com`, with your ssh keys) copies the code, `farm.key.txt`, and `tools/farm_worker.sh` to `~/squad_leader`. Then it runs that script on the host. The script stops the worker that runs, makes `.venv`, runs `pip install -e .`, and starts `sl-cli farm serve` on port 5160. The worker writes `~/squad_leader/farm.log`.
+For each host, one ssh connection (`rdilley@<host>.uberadmin.com`, with your ssh keys) copies the code, `farm.key.txt`, and `tools/farm_worker.sh` to `~/squad_leader`. Then it runs that script on the host. The script stops the worker that runs, makes `venv`, runs `pip install -e .`, and starts `sl-cli farm serve` on port 5160. The worker writes `~/squad_leader/farm.log`.
 
 A host needs `python3-venv` and a firewall rule for port 5160 one time: `sudo apt install python3-venv` and `sudo ufw allow from <workstation address> to any port 5160 proto tcp`. Make `farm.key.txt` one time with `sl-cli farm key --write farm.key.txt`.
 
@@ -343,24 +358,24 @@ A name with no port uses port 5160. The server listens on 127.0.0.1 unless it ge
 | Research report with ten appendices | Done |
 | Vision, Requirements, Success Criteria | Done, after two multi-AI reviews |
 | Architecture | Updated 2026-10-28 to the code as built |
-| Code | Rules 1 to 44, the 12 library scenarios, and scenarios 1 to 4. The conformance corpus, replay, run artifacts, the tournament, and the host. The 3D window, the 2D window, and the browser client. The board generator, the computer players, and the farm. The package and the collection of played games |
+| Code | Rules 1 to 44, the 12 library scenarios, and scenarios 1 to 4. The conformance corpus, replay, run artifacts, the tournament, and the host. The 3D window and the 2D window. The board generator, the computer players, and the farm. The package and the collection of played games |
 | v0.1 headless rules proof | Complete. A run artifact records each of the gates TC-01, TC-02, TC-04, TC-05, TC-08, TC-09, TC-10, and TC-38 |
 | Throughput | 9,279 environment steps/s at 8 workers on the complete scenario 1 for 10 minutes (2026-09-24, `runs/bench_nfr01_20260924_w8.json`), against a gate of 3,500 |
-| v0.2 browser hot seat | The host, the client, and the browser test are done. BC-01 waits for the owner to play one game |
+| Browser client | Removed on 2026-11-27 (owner). The game plays in the 3D window only. The previous client is in `background/retired_browser_client/`, which git does not record |
 | Board generator | Five passes and four board types: city, hills, village, rural. Each type has a style record. TC-14a holds on 1,000 seeds. Generated mode plays scenario 1 with zone set up areas |
 | Hills | Rule 43: three levels, crest lines, the height advantage, and the blind hexes. The client draws the hill shades and the crest lines |
-| Release audit | `python tools/audit_release.py` reads the tree, the built page, and the run artifacts for TC-25, TC-28, and TC-29. It reports zero findings |
+| Release audit | `python tools/audit_release.py` reads the tree and the run artifacts for TC-25 and TC-29. It reports the Panda3D icons while `dist/` holds a package |
 | Model agents | Five SaaS providers and five local endpoints, with one adapter for each of the three API shapes. The prompt gives each legal command its odds from the tables of the core and holds the victory conditions of the card. The cycle guard offers the model no command that gives a position the phase had. So a model cannot drop and pick up one weapon for hours. The tournament and the gauntlet record the rates of each model agent of each game |
 | Rules 22 to 27 | Flamethrowers, demolition charges, smoke, concealment, fanaticism, and sewer movement, with scenarios 2 and 3A |
 | Armies | German, Russian, and American counters, with the values of RV-1. A side can field two armies, and one project scenario starts with all three |
 | Boards side by side | FR-29: two to four generated boards make one playing surface, along the long edges or the short edges, with a turn of 180 degrees |
-| Computer against computer | `sl-cli host --agents v1,v2` plays a game by itself, and a browser shows it. The browser harness plays a full game and checks the client, the rules, and the agents |
+| Computer against computer | `sl-cli window3d --agents v1,v2` plays a game by itself in the 3D window. `sl-cli host --agents v1,v2` plays it with no window |
 | Armor game, the vehicle | Rule 28 to rule 32. The printed values, the covered arc, the movement chart, passengers, and the hull as cover |
 | Armor game, the fight | Rule 33 to rule 41. The to-hit table, the kill table, overruns, infantry against armour, the panzerfaust, the bazooka, malfunctions, immobilization, and wrecks |
 | Armor scenario | `s04_armor_probe` is the first game that plays rules 28 to 41 |
-| Desktop window | `sl-cli window` opens a window of its own on Windows and on Unix, with no browser. It shows the buildings, the trees, the walls, the hedges, the cliffs, the roads, the hills, the wheat, and the shellholes. It also shows a vehicle with its covered arc |
+| Desktop window | `sl-cli window` opens a window of its own on Windows and on Linux. It shows the buildings, the trees, the walls, the hedges, the cliffs, the roads, the hills, the wheat, and the shellholes. It also shows a vehicle with its covered arc |
 | Tactical overlay | One model for the 2D window and the 3D window. The unit in focus and its marks are shaded hexes. The line of sight from the host is shaded hexes. A fire is a thin dashed tracer in the tone of its phase, and the result is a small burst. A ghost stands on the track hex of a unit that the defender put back with rule 16.1 |
-| Terrain drawing | Each terrain is a shape on the ground and not a coloured hexagon. The style is flat shading: a lit face, a body, a shaded face, and a line. The window and the browser hold one set of colours, and a test compares the two files |
+| Terrain drawing | Each terrain is a shape on the ground and not a coloured hexagon. The style is flat shading: a lit face, a body, a shaded face, and a line. The two windows hold one set of colours |
 | Rural terrain | Rule 44: a wheatfield that stops sight through it, a seasonal crop, the shellhole modifier, and cliff hexsides on a hill |
 | Hidden placement | Rule 42: a side the scenario names records a unit in a woods hex or a building hex, and the other player sees nothing of it |
 | Design your own | Game Set IV: a force point scale, random scenario construction from a seed, and the campaign game. A personal leader holds a rank, and the rank follows the record |
@@ -384,7 +399,7 @@ What works: `sl-cli play --scenario s01_guards_counterattack` plays scenario 1 h
 
 `sl-cli boards --write <directory> --count 12` writes three boards of each type and the empty score sheet of TC-14b. `python tools/audit_release.py` runs the release audit.
 
-`sl-cli host --agents v1,v2 --agent-delay 0.3 --open-browser` plays a game between two computer opponents and opens a browser that shows it. `sl-cli window --agents v1,v2` does the same in a window of its own, with no browser.
+`sl-cli window3d --agents v1,v2` plays a game between two computer opponents in the 3D window. `sl-cli host --agents v1,v2 --agent-delay 0.3` plays it with no window, and a window can show it with `--connect`.
 
 `sl-cli cards --scenario NAME --out DIR` writes the printable scenario card of a scenario, and `--all` writes a card for each scenario. It has to have the `desktop` extra.
 

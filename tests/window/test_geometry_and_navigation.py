@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import math
 import os
-from pathlib import Path
 
 import pytest
 
@@ -67,12 +66,6 @@ def test_two_hexes_that_touch_are_drawn_touching():
         # Two hexes that touch have their centres two short radii apart, and a short
         # radius is the square root of three times the scale.
         assert abs(math.dist(a, b) - 2 * layout.ROOT_THREE * camera.scale) < 1e-9
-
-
-def test_the_window_uses_the_same_constant_as_the_browser_client():
-    source = Path("client/src/board/geometry.ts").read_text(encoding="utf-8")
-    assert "export const ROOT_THREE = Math.sqrt(3);" in source
-    assert abs(layout.ROOT_THREE - math.sqrt(3)) < 1e-12
 
 
 # ---------------------------------------------------------------- zoom and scroll

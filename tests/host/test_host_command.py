@@ -1,7 +1,7 @@
 """The command line of the host, in the part that starts a game between two computers.
 
-The browser harness in `tests/browser/test_computer_vs_computer.py` plays the game. This
-file checks the wiring that gets there, and it needs no browser.
+This file checks the wiring of that game, and it plays the game over the host with no
+window.
 """
 
 from __future__ import annotations
@@ -133,7 +133,7 @@ def test_one_step_moves_the_game_on():
 
 @pytest.mark.slow
 def test_a_game_that_plays_itself_reaches_a_result():
-    """The same game the browser harness watches, without the browser."""
+    """The game that a window watches, here with no window."""
     engine = build_engine(SCENARIO)
     agents = {0: make_agent("v1", engine, 7, 0), 1: make_agent("v2", engine, 7, 1)}
     host = Host(engine, seed=7, agents=agents)
