@@ -63,6 +63,11 @@ TONE_OBJECTIVE = "objective"
 TONE_OBJECTIVE_HELD = "objective_held"
 TONE_OBJECTIVE_ON = "objective_on"
 TONE_OBJECTIVE_HELD_ON = "objective_held_on"
+# A hex where a unit of the person's side can try to repair a broken weapon now (rules
+# 18.2, 38.1, 38.2): the legal list names a repair there.
+TONE_REPAIR = "repair"
+# A hex where a weapon went out of action for the game a moment ago (rules 18.2, 38.1).
+TONE_LOST = "lost"
 
 # When two tones fall on one hex, the higher rank wins.
 TONE_RANK = {
@@ -73,10 +78,12 @@ TONE_RANK = {
     TONE_REACH: 1,
     TONE_FULL: 1,
     TONE_TRACK: 2,
+    TONE_REPAIR: 2,
     TONE_MOVE: 3,
     TONE_LOS: 4,
     TONE_TARGET: 5,
     TONE_MELEE: 6,
+    TONE_LOST: 6,
     TONE_RETURN: 7,
     TONE_LOS_BLOCKED: 8,
     TONE_FOCUS: 9,
@@ -159,6 +166,10 @@ LINGER_TRACER = 2.0
 LINGER_BURST = 2.8
 LINGER_TRACK = 3.2
 LINGER_LOS = 2.0
+LINGER_LOST = 4.0
+# The events of a weapon that goes out of action for the game, and the field of the unit.
+_LOST_EVENTS = {"weapon_removed": "weapon", "afv_disabled": "unit"}
+_REPAIR_ACTIONS = ("repair", "afv_repair")
 
 
 @dataclass(frozen=True)
@@ -349,6 +360,9 @@ class Tracker:
         self._bursts: list[Burst] = []
         self._shades: list[_Shade] = []
         self._fire_los: list[tuple[str, str, float]] = []
+        # The last hex of each unit in the views this window got. A weapon that rule 18.2
+        # removes is not in the next view, and its mark goes where this player last saw it.
+        self._last_hex: dict[int, str] = {}
 
     def reset(self) -> None:
         """A new board is a new game, so the marks of the last one go."""
@@ -359,6 +373,7 @@ class Tracker:
         self._bursts = []
         self._shades = []
         self._fire_los = []
+        self._last_hex = {}
 
     # ------------------------------------------------------------------ the update
 
@@ -412,6 +427,7 @@ class Tracker:
                 shades.append((hex_id, TONE_OBJECTIVE_ON if show_objectives else TONE_OBJECTIVE))
         for hex_id in view.get("melee", []) or []:
             shades.append((str(hex_id), TONE_MELEE))
+        shades.extend(repair_shades(legal, units))
         if focus is not None:
             shades.extend(self._focus_shades(units[focus], legal, view))
             # The options matter when the person acts, so a frame of the other side (a
@@ -469,6 +485,10 @@ class Tracker:
         overlay.bursts = list(self._bursts)
         overlay.los_wanted = sorted(set(overlay.los_wanted))
         overlay.options_wanted = sorted(set(overlay.options_wanted))
+        for unit_id, unit in units.items():
+            here = position_of(unit)
+            if here is not None:
+                self._last_hex[unit_id] = here
         return overlay
 
     # ------------------------------------------------------------------- the focus
@@ -551,7 +571,9 @@ class Tracker:
                 self._add_fire(kind, data, units, result_of(following, results), now)
                 i = j
                 continue
-            if kind in _MOVE_EVENTS:
+            if kind in _LOST_EVENTS:
+                self._add_lost(data.get(_LOST_EVENTS[kind]), units, now)
+            elif kind in _MOVE_EVENTS:
                 self._add_move(data, now)
             elif kind in _CLOSE_COMBAT_EVENTS:
                 self._add_close_combat(kind, data, units, now)
@@ -580,6 +602,17 @@ class Tracker:
             self._tracers.append(Tracer(source, target, fire_kind(phase), result, phase, now + LINGER_TRACER))
             self._fire_los.append((source, target, now + LINGER_LOS))
         self._bursts.append(Burst(target, result, now + LINGER_BURST))
+
+    def _add_lost(self, unit_id: Any, units: dict[int, dict[str, Any]], now: float) -> None:
+        """An oxblood wash on the hex where a weapon went out of action for the game."""
+        if not isinstance(unit_id, int):
+            return
+        unit = units.get(unit_id)
+        here = position_of(unit) if unit else None
+        if here is None:
+            here = self._last_hex.get(unit_id)
+        if here is not None:
+            self._shades.append(_Shade(here, TONE_LOST, now + LINGER_LOST))
 
     def _add_move(self, data: dict[str, Any], now: float) -> None:
         for key in ("from", "to"):
@@ -610,6 +643,28 @@ class Tracker:
         self._bursts = [b for b in self._bursts if b.until > now]
         self._shades = [s for s in self._shades if s.until > now]
         self._fire_los = [f for f in self._fire_los if f[2] > now]
+
+
+def repair_shades(legal: Iterable[dict[str, Any]], units: dict[int, dict[str, Any]]) -> list[tuple[str, str]]:
+    """The hexes where the legal list names a repair: the hex of the weapon (rule 18.2) or
+    of the vehicle (rules 38.1, 38.2). A hex is a choice only because a legal entry names
+    it (AR-06)."""
+    out: list[tuple[str, str]] = []
+    for entry in legal:
+        payload = payload_of(entry)
+        action = payload.get("action")
+        if action not in _REPAIR_ACTIONS:
+            continue
+        ids = [payload.get("weapon")] if action == "repair" else list(payload.get("units") or [])
+        for unit_id in ids:
+            unit = units.get(int(unit_id)) if unit_id is not None else None
+            here = position_of(unit) if unit else None
+            if here is None and unit is not None and unit.get("carrier") is not None:
+                carrier = units.get(int(unit["carrier"]))
+                here = position_of(carrier) if carrier else None
+            if here is not None:
+                out.append((here, TONE_REPAIR))
+    return out
 
 
 def option_shades(answer: dict[str, Any]) -> list[tuple[str, str]]:

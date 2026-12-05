@@ -54,6 +54,11 @@ class UnitView:
     wreck: bool = False
     immobilized: bool = False
     crew_exposed: bool = False
+    # Rules 38.1 and 38.2: a broken main gun or machine gun waits for a repair, and a six
+    # on the repair puts it out of action for the game. The counter shows each of them.
+    mg_malfunction: bool = False
+    disabled: bool = False
+    mg_disabled: bool = False
     riding: int | None = None
     gun: int = 0
     movement_points: int = 0
@@ -85,6 +90,9 @@ class UnitView:
                 "wreck": self.wreck,
                 "immobilized": self.immobilized,
                 "crew_exposed": self.crew_exposed,
+                "mg_malfunction": self.mg_malfunction,
+                "disabled": self.disabled,
+                "mg_disabled": self.mg_disabled,
                 "gun": self.gun,
                 "movement_points": self.movement_points,
                 "vehicle_class": self.vehicle_class,
@@ -302,6 +310,9 @@ def unit_view(types: Mapping[str, UnitType], unit: Unit, viewer: int) -> UnitVie
         wreck=unit.wreck,
         immobilized=unit.immobilized,
         crew_exposed=unit.crew_exposed,
+        mg_malfunction=unit.mg_malfunction,
+        disabled=unit.disabled,
+        mg_disabled=unit.mg_disabled,
         riding=unit.passenger_of,
         track=unit.track,
         returned_from=unit.returned_from,
@@ -446,6 +457,10 @@ def _add_portage(state: State, types: Mapping[str, UnitType], item: dict[str, An
     item["movement_halves"] = r05_movement.allowance_halves(ctx, state, unit, leader_bonus=False)  # type: ignore[arg-type]
     if unit.kind != KIND_LEADER:
         item["movement_stack_halves"] = r05_movement.allowance_halves(ctx, state, unit, leader_bonus=True)  # type: ignore[arg-type]
+    # The load and its limits, so the set up tray can warn of a load that stops the unit.
+    item["portage_load_halves"] = r05_movement.weapon_portage_halves(ctx, state, unit)  # type: ignore[arg-type]
+    item["portage_free_halves"] = t.free_portage_halves
+    item["advance_blocked"] = r05_movement.advance_overloaded(ctx, state, unit)  # type: ignore[arg-type]
 
 
 def board_document(board: Any) -> dict[str, Any]:

@@ -121,6 +121,24 @@ def _carry_lines(unit: dict[str, Any], units: dict[int, dict[str, Any]]) -> list
     return lines
 
 
+def _armament_lines(unit: dict[str, Any]) -> list[str]:
+    """The main gun and the machine guns of a vehicle that are out of action (rules 38.1,
+    38.2)."""
+    if unit.get("wreck"):
+        return []
+    lines = []
+    for name, broken, lost in (("main gun", "malfunction", "disabled"), ("machine guns", "mg_malfunction", "mg_disabled")):
+        verb = "is" if name == "main gun" else "are"
+        if unit.get(lost):
+            lines.append(f"The {name} {verb} out of action for the rest of the game.")
+        elif unit.get(broken):
+            lines.append(
+                f"The {name} {verb} out of action until a repair. In each Rally Phase the vehicle "
+                "can try once: a 1 repairs, and a 6 puts it out for the game."
+            )
+    return lines
+
+
 def state_lines(unit: dict[str, Any]) -> list[str]:
     """What is true of the unit now: its hex, a broken side, a fire or a move done."""
     lines = []
@@ -132,8 +150,13 @@ def state_lines(unit: dict[str, Any]) -> list[str]:
         lines.append("Berserk.")
     if unit.get("dm"):
         lines.append("Desperation morale.")
-    if unit.get("malfunction"):
-        lines.append("Malfunctioned: it cannot fire until it is repaired.")
+    if unit.get("kind") == "vehicle":
+        lines.extend(_armament_lines(unit))
+    elif unit.get("malfunction"):
+        lines.append(
+            "Malfunctioned: out of action until a repair. In each Rally Phase, an unbroken unit "
+            "in its hex can try once: a 1 repairs it, and a 6 loses it for the game."
+        )
     if unit.get("prep_fired"):
         lines.append("It fired in this player turn.")
     if unit.get("moved"):

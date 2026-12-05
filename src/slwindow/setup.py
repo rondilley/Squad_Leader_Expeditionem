@@ -179,6 +179,80 @@ def carrier_of(view: dict[str, Any] | None, unit_id: int) -> dict[str, Any] | No
     return None if carrier is None else units.get(int(carrier))
 
 
+# The label below a carrier whose load stops it (see `load_warning`).
+LABEL_NO_MOVE = "cannot move"
+LABEL_NO_ADVANCE = "no advance"
+WARNING_LABELS = (LABEL_NO_MOVE, LABEL_NO_ADVANCE)
+
+
+def _points(halves: Any) -> str:
+    value = int(halves or 0)
+    return str(value // 2) if value % 2 == 0 else f"{value // 2}.5"
+
+
+def _load_limits(unit: dict[str, Any]) -> tuple[bool, bool, bool]:
+    """What the load of a carrier stops, from the fields the host sends to the owner:
+    it cannot move alone, it can move in a stack with a leader, it cannot advance."""
+    if "movement_halves" not in unit:
+        return False, False, False
+    no_move = int(unit.get("movement_halves") or 0) <= 0
+    stack = "movement_stack_halves" in unit and int(unit.get("movement_stack_halves") or 0) > 0
+    return no_move, stack, bool(unit.get("advance_blocked"))
+
+
+def load_label(unit: dict[str, Any] | None) -> str | None:
+    """The short warning below a carrier whose load stops it, or None."""
+    if unit is None:
+        return None
+    no_move, _stack, no_advance = _load_limits(unit)
+    if no_move:
+        return LABEL_NO_MOVE
+    if no_advance:
+        return LABEL_NO_ADVANCE
+    return None
+
+
+def load_warning(unit: dict[str, Any] | None) -> str | None:
+    """The tray line for a carrier whose load stops it, or None.
+
+    The host calculates the movement factors and the advance limit (rules 5.7 and 5.73).
+    This only reads them (AR-06)."""
+    if unit is None:
+        return None
+    no_move, stack, no_advance = _load_limits(unit)
+    if not (no_move or no_advance):
+        return None
+    parts = []
+    if no_move:
+        parts.append("it moves only with a leader" if stack else "it cannot move")
+    if no_advance:
+        parts.append("it cannot advance")
+    where = f" in {unit['hex']}" if unit.get("hex") else ""
+    load = _points(unit.get("portage_load_halves"))
+    free = _points(unit.get("portage_free_halves"))
+    return f"Too heavy: the {unit.get('type', 'unit')}{where} carries {load} PP ({free} free), so {', and '.join(parts)}."
+
+
+def warning(view: dict[str, Any] | None, selected: int | None) -> str | None:
+    """The load warning of the tray: for the selected counter (or the carrier of the
+    selected weapon) when its load stops it, else for the first own carrier that has one."""
+    units = _units(view)
+    if selected is not None:
+        unit = units.get(selected)
+        carrier = carrier_of(view, selected)
+        for candidate in (unit, carrier):
+            text = load_warning(candidate)
+            if text is not None:
+                return text
+    for unit_id in sorted(units):
+        unit = units[unit_id]
+        if unit.get("own"):
+            text = load_warning(unit)
+            if text is not None:
+                return text
+    return None
+
+
 def can_finish(legal: Sequence[dict[str, Any]]) -> int | None:
     """The index of the end of the set up, when the legal list has it."""
     for index, entry in enumerate(legal):
@@ -198,6 +272,9 @@ def item_label(view: dict[str, Any] | None, legal: Sequence[dict[str, Any]], ite
     carrier = carrier_of(view, item.unit_id) if item.unit is not None else None
     if carrier is not None:
         return f"with {carrier.get('type', '')}"
+    stopped = load_label(item.unit)
+    if item.placed and stopped is not None:
+        return stopped
     if item.placed:
         return f"in {item.hex}"
     if item.offered is None:

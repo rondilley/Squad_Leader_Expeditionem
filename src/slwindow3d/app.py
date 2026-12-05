@@ -929,7 +929,8 @@ class Board3DApp(ShowBase, SetupTrayControl):
             labels = {item.unit_id: setup_model.item_label(view, legal, item) for item in items}
             hint = setup_model.hint(view, legal, self.pinned)
             self._tray_hits = draw_tray(
-                surface, items, self.pinned, finish, self._panel_font, self._panel_small, tile, labels, hint, refusal
+                surface, items, self.pinned, finish, self._panel_font, self._panel_small, tile, labels, hint, refusal,
+                setup_model.warning(view, self.pinned),
             )
             self._tray = self._tray or Overlay2D(self)
             self._tray.show(surface, 0, win_h - height, f"tray-{key[0]}")

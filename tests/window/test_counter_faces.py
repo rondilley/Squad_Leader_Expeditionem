@@ -170,12 +170,13 @@ def test_a_broken_squad_turns_to_its_back_on_the_same_stock(fonts):
     assert lower[theme.INK] > 40, "no men down on the back"
 
 
-def test_a_weapon_with_a_malfunction_shows_the_white_cross(fonts):
-    """Rule 18.1 and RV-10 section 5: the icon below a white cross with R1 and X6."""
+def test_a_weapon_with_a_malfunction_shows_the_repair_band(fonts):
+    """Rule 18.1 and 18.2: a dark band with brass print says that a repair can bring it
+    back (owner, 2026-11-29: the white cross of the 1977 reverse was not clear)."""
     sound = colours(draw(unit(kind="sw", type="LMG", firepower=2, range=8, breakdown=12, weapon_class="mg"), fonts))
     broken = colours(draw(unit(kind="sw", type="LMG", firepower=2, range=8, breakdown=12, weapon_class="mg", malfunction=True), fonts))
-    assert sum(n for c, n in broken.items() if c[0] > 215 and c[1] > 210 and c[2] > 195) > 300, "no white cross"
-    assert sum(n for c, n in sound.items() if c[0] > 215 and c[1] > 210 and c[2] > 195) < 60
+    assert broken[theme.OUT_REPAIR_BAND] > 300, "no repair band"
+    assert sound[theme.OUT_REPAIR_BAND] == 0
 
 
 def test_a_small_turned_counter_is_darker_than_its_front(fonts):

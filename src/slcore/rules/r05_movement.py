@@ -474,6 +474,12 @@ def apply_drop(ctx: MoveContext, state: State, command: Command) -> tuple[State,
     return state.with_unit(dropped), [Event(RULE_5_7, "drop", {"unit": unit.id, "weapon": weapon.id})]
 
 
+def advance_overloaded(ctx: MoveContext, state: State, unit: Unit) -> bool:
+    """Rule 5.73: a unit that carries more than its advance limit cannot advance."""
+    limit = ADVANCE_LEADER_PORTAGE if unit.kind == KIND_LEADER else ADVANCE_SQUAD_PORTAGE
+    return weapon_portage(ctx, state, unit) > limit
+
+
 def legal_advances(ctx: MoveContext, state: State) -> list[Command]:
     """Rule 4.7 with the portage limit of rule 5.73."""
     player = state.active
@@ -486,9 +492,7 @@ def legal_advances(ctx: MoveContext, state: State) -> list[Command]:
         if u.berserk:
             # Rule 18.42: a berserk unit advances on its charge, which r18_berserk gives.
             continue
-        portage = weapon_portage(ctx, state, u)
-        limit = ADVANCE_LEADER_PORTAGE if u.kind == KIND_LEADER else ADVANCE_SQUAD_PORTAGE
-        if portage > limit:
+        if advance_overloaded(ctx, state, u):
             continue
         for d in range(6):
             dst = geometry.neighbor(*u.hex, d)

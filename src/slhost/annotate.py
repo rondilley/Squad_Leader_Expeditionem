@@ -327,7 +327,8 @@ def command_label(
     if action == "rally":
         return f"rally {who}"
     if action == "repair":
-        return f"repair {weapon}"
+        # Rule 18.2: one die, a one repairs and a six removes the weapon for the game.
+        return f"repair {weapon} (a 1 repairs it, a 6 loses it for the game)"
     if action == "rout":
         return f"rout {who} to {where}"
     if action == "stay":
@@ -389,7 +390,9 @@ def command_label(
         return f"{who} attacks the vehicle in close combat in {where}"
     if action == "afv_repair":
         armament = ARMAMENT_TEXT.get(str(extra.get("armament", "")), "")
-        return f"repair {armament} of {who}" if armament else f"repair {who}"
+        # Rules 38.1 and 38.2: a one repairs and a six puts the armament out for the game.
+        odds = "(a 1 repairs it, a 6 puts it out for the game)"
+        return f"repair {armament} of {who} {odds}" if armament else f"repair {who} {odds}"
     if action == "push_wreck":
         return f"{who} pushes the wreck in {where}"
     if action == "afv_smoke":

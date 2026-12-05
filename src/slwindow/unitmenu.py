@@ -104,6 +104,28 @@ def _unit(view: dict[str, Any] | None, unit_id: int) -> dict[str, Any] | None:
     return None
 
 
+def _names_unit(entry: dict[str, Any], view: dict[str, Any] | None, unit_id: int) -> bool:
+    """True when the menu of this unit shows the entry.
+
+    An entry names its acting units. A repair of rule 18.2 names only the weapon, so it
+    shows in the menu of the weapon, of the unit that carries it, and of each unit of the
+    side in the hex of a weapon that no unit carries: the units that can make the repair.
+    """
+    if unit_id in unit_ids(entry):
+        return True
+    payload = payload_of(entry)
+    if payload.get("action") != "repair" or payload.get("weapon") is None:
+        return False
+    weapon_id = int(payload["weapon"])
+    if unit_id == weapon_id:
+        return True
+    weapon = _unit(view, weapon_id) or {}
+    if weapon.get("carrier") is not None:
+        return int(weapon["carrier"]) == unit_id
+    unit = _unit(view, unit_id) or {}
+    return bool(unit.get("own")) and weapon.get("hex") is not None and unit.get("hex") == weapon.get("hex")
+
+
 def title(view: dict[str, Any] | None, unit_id: int) -> str:
     unit = _unit(view, unit_id) or {}
     name = str(unit.get("name") or unit.get("type") or f"unit {unit_id}")
@@ -126,7 +148,7 @@ def rows(
         out.append(MenuRow(ROW_NOTE, phase_text))
     grouped: dict[str, list[int]] = {}
     for index, entry in enumerate(legal):
-        if unit_id in unit_ids(entry):
+        if _names_unit(entry, view, unit_id):
             grouped.setdefault(_group_of(str(payload_of(entry).get("action", ""))), []).append(index)
     order = [name for name, _ in GROUPS] + ["Other"]
     for name in order:

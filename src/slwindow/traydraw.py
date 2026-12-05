@@ -83,12 +83,15 @@ def draw_tray(
     labels: dict[int, str] | None = None,
     hint: str | None = None,
     refusal: str | None = None,
+    warning: str | None = None,
 ) -> list[tuple[Any, str, int | None]]:
     """Draw the tray on the whole surface, with counter tiles of this size (see
     `tray_height`). `labels` is the text below each counter and `hint` the line of what to
     do (`slwindow.setup.item_label` and `hint`). `refusal` is the reason the last hex
     refused the counter (`slwindow.overlay.setup_refusal`), and it takes the place of the
-    hint. Return the click rectangles, each with its action and its unit ID (or None)."""
+    hint. `warning` is a load that stops a carrier (`slwindow.setup.warning`), and it takes
+    the place of the hint when there is no refusal. Return the click rectangles, each with
+    its action and its unit ID (or None)."""
     import pygame
 
     width, height = surface.get_size()
@@ -113,6 +116,8 @@ def draw_tray(
     surface.set_clip(None)
     if refusal:
         line = small.render(f"Not there: {refusal}", True, REFUSED)
+    elif warning:
+        line = small.render(warning, True, REFUSED)
     else:
         line = small.render(hint, True, SELECTED if selected is not None else TEXT_DIM)
     surface.blit(line, (TILE_GAP, 5 + BUTTON_HEIGHT + 3))
@@ -136,7 +141,7 @@ def draw_tray(
             label = "later"
         else:
             label = "to place"
-        colour = TEXT if label == "to place" else TEXT_DIM
+        colour = TEXT if label == "to place" else REFUSED if label in setup.WARNING_LABELS else TEXT_DIM
         text = small.render(label, True, colour)
         surface.blit(text, (x + (tile - text.get_width()) // 2, y + tile + 1))
         hits.append((rect, ACTION_UNIT, item.unit_id))

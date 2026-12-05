@@ -7,8 +7,9 @@ weapon shows its icon and three lines: the weapon, its firepower and range, and 
 breakdown number (rules 2.7 to 2.9). A vehicle shows its plan from above, turned to its
 facing, with the movement points top right, the gun bottom left, and the machine guns
 bottom right (rule 28). The reverse of a squad or a leader says that it is broken and gives
-its broken morale, with its men down (rule 12). The reverse of a weapon has a white cross
-over its icon and its repair number (rule 18).
+its broken morale, with its men down (rule 12). A weapon out of action is under a thin veil
+with a band across it: a dark band with brass print while a repair can bring it back, and
+an oxblood band with cream print when it is out for the game (rules 18 and 38).
 
 The layout follows the study of the owner's photographs of the 1977 pieces,
 `docs/research/2026-09-17_RV-10_counter_study.md`. The silhouettes are the project's own
@@ -89,8 +90,13 @@ LAYOUT: dict[str, float] = {
     "vehicle_corner_px": 0.24,
     "vehicle_small_px": 0.17,
     "vehicle_inset": 0.05,
-    # the white cross on a broken weapon and the marker tab
-    "cross_width": 0.16,
+    # the band of a weapon out of action and the marker tab
+    "band_height": 0.34,
+    "band_text_px": 0.24,
+    # One band covers the corner numbers; two bands share a little more of the face.
+    "vehicle_band_height": 0.32,
+    "vehicle_band_height_two": 0.23,
+    "vehicle_band_text_px": 0.17,
     "tab_size": 0.36,
 }
 
@@ -453,11 +459,6 @@ def _weapon_face(surface: pygame.Surface, unit: dict[str, Any], face: pygame.Rec
     _fill(surface, icon, box, theme.INK)
     left = face.left + s * LAYOUT["weapon_text_left"]
     width = face.right - left - s * 0.04
-    if unit.get("malfunction"):
-        _cross(surface, face)
-        _print(surface, "R1", s * LAYOUT["weapon_value_px"], theme.INK, left=left, top=face.top + s * LAYOUT["weapon_name_top"], max_width=width)
-        _print(surface, "X6", s * LAYOUT["weapon_value_px"], theme.INK, left=left, top=face.top + s * LAYOUT["weapon_break_top"], max_width=width)
-        return
     _print(surface, str(unit.get("type", ""))[:4], s * LAYOUT["weapon_name_px"], theme.INK, left=left, top=face.top + s * LAYOUT["weapon_name_top"], max_width=width)
     fp = int(unit.get("firepower", 0) or 0)
     rng = int(unit.get("range", 0) or 0)
@@ -470,16 +471,55 @@ def _weapon_face(surface: pygame.Surface, unit: dict[str, Any], face: pygame.Rec
         # it prints with an X and not a B.
         letter = "X" if str(unit.get("weapon_class", "")) == "flamethrower" else "B"
         _print(surface, f"{letter}{breakdown}", s * LAYOUT["weapon_break_px"], theme.INK, left=left, top=face.top + s * LAYOUT["weapon_break_top"], max_width=width)
+    if unit.get("malfunction"):
+        # Rule 18.1: out of action until a repair. Rule 18.2: a one repairs it.
+        _veil(surface, face)
+        _bands(surface, face, [(REPAIR_TEXT, False)], LAYOUT["band_height"], LAYOUT["band_text_px"])
 
 
-def _cross(surface: pygame.Surface, face: pygame.Rect) -> None:
-    """The white cross of a weapon reverse: two bands from corner to corner."""
-    width = face.width * LAYOUT["cross_width"]
+# The print of a band. A repair brings the weapon back on a one (rules 18.2, 38.1, 38.2).
+REPAIR_TEXT = "Repair 1"
+
+
+def out_of_action(unit: dict[str, Any]) -> list[tuple[str, bool]]:
+    """The bands of a counter: each weapon out of action, and True when it is out for
+    the game. The view says which (rules 18.1, 38.1, 38.2); this applies no rule."""
+    if unit.get("kind") == "sw":
+        return [(REPAIR_TEXT, False)] if unit.get("malfunction") else []
+    if unit.get("kind") != "vehicle" or unit.get("wreck"):
+        return []
+    bands: list[tuple[str, bool]] = []
+    for name, broken, lost in (("Gun", "malfunction", "disabled"), ("MG", "mg_malfunction", "mg_disabled")):
+        if unit.get(lost):
+            bands.append((f"{name} out", True))
+        elif unit.get(broken):
+            bands.append((f"{name}: {REPAIR_TEXT.lower()}", False))
+    return bands
+
+
+def _veil(surface: pygame.Surface, face: pygame.Rect) -> None:
+    """A thin veil of ink over the face, so the print under it steps back."""
     layer = pygame.Surface(face.size, pygame.SRCALPHA)
-    w, h = face.size
-    pygame.draw.line(layer, (*theme.MARKER, 230), (0, 0), (w, h), max(2, int(width)))
-    pygame.draw.line(layer, (*theme.MARKER, 230), (w, 0), (0, h), max(2, int(width)))
+    radius = max(1, int(face.width * CHIT_RADIUS_FRAC))
+    pygame.draw.rect(layer, theme.OUT_VEIL, layer.get_rect(), border_radius=radius)
     surface.blit(layer, face.topleft)
+
+
+def _bands(surface: pygame.Surface, face: pygame.Rect, bands: Sequence[tuple[str, bool]], height: float, text_px: float) -> None:
+    """The bands across the bottom of the face, the last band lowest. A band that waits
+    for a repair is ink with brass print and a brass rule; a band of a weapon out for the
+    game is oxblood with cream print. A face too small for print keeps the colour."""
+    tall = max(3, int(face.height * height))
+    bottom = face.bottom
+    for text, lost in reversed(bands):
+        back = theme.OUT_LOST_BAND if lost else theme.OUT_REPAIR_BAND
+        ink = theme.OUT_LOST_TEXT if lost else theme.OUT_REPAIR_TEXT
+        band = pygame.Rect(face.left, bottom - tall, face.width, tall)
+        pygame.draw.rect(surface, back, band)
+        pygame.draw.line(surface, ink, (band.left, band.top), (band.right - 1, band.top), max(1, int(face.height * 0.02)))
+        if face.width >= 24:
+            _print(surface, text, face.width * text_px, ink, centerx=band.centerx, centery=band.centery + 1, max_width=face.width * 0.92)
+        bottom = band.top
 
 
 def _broken_face(surface: pygame.Surface, unit: dict[str, Any], face: pygame.Rect) -> None:
@@ -596,8 +636,10 @@ def _vehicle(
         # points, where it does not cross the ink of the plan.
         name = str(unit.get("type", ""))
         _print(surface, name, small_px * 0.85, theme.INK, centerx=face.left + s * 0.42, top=face.top + inset * 0.5, max_width=s * 0.46, bold=False)
-    if unit["malfunction"]:
-        _print(surface, "X", corner, theme.BROKEN, centerx=face.centerx, top=face.top + inset)
+    bands = out_of_action(unit)
+    if bands:
+        height = LAYOUT["vehicle_band_height"] if len(bands) == 1 else LAYOUT["vehicle_band_height_two"]
+        _bands(surface, face, bands, height, LAYOUT["vehicle_band_text_px"])
 
 
 def _plan(surface: pygame.Surface, plan: dict[str, silhouettes.Silhouette], centre: tuple[int, int], size: float, facing: int, open_top: bool) -> None:

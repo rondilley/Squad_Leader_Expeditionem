@@ -195,3 +195,100 @@ def test_a_move_label_names_the_weapon_that_goes_with_the_unit():
 
     assert annotate._with_weapons(game.state, 3, name) == f"{name(3)} (with {name(8)})"
     assert annotate._with_weapons(game.state, 4, name) == name(4)
+
+
+def _give(game, weapon: int, carrier: int) -> None:
+    snap = _frame(game, 0)
+    entry = next(
+        e for e in snap.legal
+        if e["action"] == "place_weapon" and e["payload"]["weapon"] == weapon and e["payload"]["units"] == [carrier]
+    )
+    game.apply(snap.frame.frame_id, entry["id"])
+
+
+def test_the_tray_warns_of_a_load_that_stops_the_squad():
+    """The owner's game of 2026-11-28: both MMGs on one 6-2-8. The load is 8 portage
+    points against 3 free, so the squad has 4 - 5 movement factors alone, 6 - 5 = 1 in a
+    stack with a leader (rule 5.7), and more than the 5 of an advance (rule 5.73)."""
+    game = Host(build_engine(SCENARIO), seed=1).game
+    _axis_done(game)
+    squad_hex = _place_first(game, 3)
+    _give(game, 8, 3)
+    snap = _frame(game, 0)
+    squad = next(u for u in snap.view["units"] if u["id"] == 3)
+    # One MMG: 4 points, 3 movement factors, an advance is still legal. No warning.
+    assert (squad["portage_load_halves"], squad["portage_free_halves"], squad["advance_blocked"]) == (8, 6, False)
+    assert setup.load_warning(squad) is None
+    assert setup.warning(snap.view, None) is None
+    item = next(i for i in setup.tray(snap.view, snap.legal) if i.unit_id == 3)
+    assert setup.item_label(snap.view, snap.legal, item) == f"in {squad_hex}"
+
+    _give(game, 9, 3)
+    snap = _frame(game, 0)
+    squad = next(u for u in snap.view["units"] if u["id"] == 3)
+    assert squad["carries"] == [8, 9]
+    assert (squad["movement_halves"], squad["movement_stack_halves"]) == (-2, 2)
+    assert (squad["portage_load_halves"], squad["advance_blocked"]) == (16, True)
+    # The flag is the rule of the core: the same function stops the advance.
+    from slcore.rules import r05_movement
+
+    ctx = SimpleNamespace(types=game.engine.types)
+    assert r05_movement.advance_overloaded(ctx, game.state, game.state.units[3])
+    expected = (
+        f"Too heavy: the 6-2-8 in {squad_hex} carries 8 PP (3 free), so it moves only with a leader, "
+        "and it cannot advance."
+    )
+    assert setup.load_warning(squad) == expected
+    assert setup.warning(snap.view, None) == expected, "the tray warns with no selection"
+    assert setup.warning(snap.view, 9) == expected, "a weapon of the carrier gives the warning of its carrier"
+    item = next(i for i in setup.tray(snap.view, snap.legal) if i.unit_id == 3)
+    assert setup.item_label(snap.view, snap.legal, item) == setup.LABEL_NO_MOVE
+    # The other side does not get the load (AR-09).
+    other = next(u for u in view.build(game.state, game.engine.types, 1)["units"] if u["id"] == 3)
+    assert "portage_load_halves" not in other and "advance_blocked" not in other
+
+
+
+def test_a_carrier_with_no_movement_and_no_leader_cannot_move():
+    unit = {"id": 3, "type": "4-4-7", "hex": "C4", "own": True, "movement_halves": 0, "movement_stack_halves": 0,
+            "advance_blocked": True, "portage_load_halves": 18, "portage_free_halves": 6}
+    assert setup.load_warning(unit) == (
+        "Too heavy: the 4-4-7 in C4 carries 9 PP (3 free), so it cannot move, and it cannot advance."
+    )
+    only_advance = dict(unit, movement_halves=2, movement_stack_halves=6, portage_load_halves=12)
+    assert setup.load_label(only_advance) == setup.LABEL_NO_ADVANCE
+    assert setup.load_warning(only_advance).endswith("(3 free), so it cannot advance.")
+
+
+def test_the_tray_draws_the_warning_in_place_of_the_hint():
+    import os
+
+    os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+    import pygame
+
+    from slwindow import traydraw
+
+    game = Host(build_engine(SCENARIO), seed=1).game
+    _axis_done(game)
+    _place_first(game, 3)
+    _give(game, 8, 3)
+    _give(game, 9, 3)
+    snap = _frame(game, 0)
+    items = setup.tray(snap.view, snap.legal)
+    labels = {item.unit_id: setup.item_label(snap.view, snap.legal, item) for item in items}
+    text = setup.warning(snap.view, None)
+    assert text is not None
+    pygame.init()
+    try:
+        font, small = pygame.font.Font(None, 20), pygame.font.Font(None, 16)
+
+        def strip(warning):
+            surface = pygame.Surface((1200, 300))
+            traydraw.draw_tray(surface, items, None, False, font, small, labels=labels, hint="hint", warning=warning)
+            top = 5 + traydraw.BUTTON_HEIGHT + 3
+            return [surface.get_at((x, y))[:3] for x in range(10, 600) for y in range(top, top + 14)]
+
+        assert traydraw.REFUSED in strip(text), "the warning line is in the colour of a refusal"
+        assert traydraw.REFUSED not in strip(None)
+    finally:
+        pygame.quit()

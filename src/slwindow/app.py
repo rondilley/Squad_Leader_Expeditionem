@@ -717,7 +717,8 @@ class Window(SetupTrayControl):
         hint = setup_model.hint(view, legal, self.state.pinned)
         finish = setup_model.can_finish(legal) is not None
         self._tray_hits = traydraw.draw_tray(
-            tray, items, self.state.pinned, finish, self.font, self.small, tile, labels, hint, self.refusal_text()
+            tray, items, self.state.pinned, finish, self.font, self.small, tile, labels, hint, self.refusal_text(),
+            setup_model.warning(view, self.state.pinned),
         )
         top = rect.height - height
         self.surface.blit(tray, (0, top))

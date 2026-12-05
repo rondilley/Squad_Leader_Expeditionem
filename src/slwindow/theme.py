@@ -179,6 +179,11 @@ SHADE = {
     "los_blocked": (48, 44, 30, 120),
     "return": (150, 58, 40, 48),
     "melee": (120, 40, 40, 80),
+    # A hex where a unit of the person's side can try to repair a broken weapon in this
+    # Rally Phase: the brass of the repair band, as a quiet wash.
+    "repair": (196, 160, 84, 88),
+    # A hex where a weapon went out of action for the game a moment ago: deep oxblood.
+    "lost": (112, 38, 32, 112),
     # The hexes of the set up tray are the one choice on the board, so their tone is bright.
     "setup": (240, 200, 60, 140),
     # The one hex of them under the pointer, where the counter goes on a click or a drop.
@@ -239,6 +244,16 @@ ARC = (232, 190, 74)
 ARC_ALPHA = 56
 WRECK = (86, 80, 70)
 IMMOBILE = (196, 104, 48)
+
+# A weapon out of action (rules 18.1, 18.2, 38.1, 38.2). The tones are the quiet ones of a
+# field map: a band of dark ink with brass print for a weapon that waits for a repair, and
+# a band of deep oxblood with cream print for a weapon that is out for the game. A broken
+# weapon is under a thin veil of ink, so the band is the first thing on the counter.
+OUT_REPAIR_BAND = (40, 38, 34)
+OUT_REPAIR_TEXT = (220, 184, 108)
+OUT_LOST_BAND = (104, 36, 30)
+OUT_LOST_TEXT = (238, 230, 212)
+OUT_VEIL = (30, 28, 24, 84)
 CREW_EXPOSED = (232, 190, 74)
 
 # The physical look of a counter. A counter is a die-cut cardboard chit, so it has rounded

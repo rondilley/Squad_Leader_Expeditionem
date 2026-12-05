@@ -85,6 +85,12 @@ Support weapons:
   the weapon shows on top of the stack of its unit.
 - A load above the free portage of a unit costs movement factors. Right click the unit to
   see its movement factors with the load.
+- When a load stops a unit, the line above the tray shows a red warning, and the label
+  below the unit says "cannot move" or "no advance". An example: a squad with two MMGs
+  carries 8 portage points. It cannot advance, and it moves only in a stack with a leader.
+  To correct it, click the weapon (it goes back to the tray), and give it to a different squad.
+- A weapon that a unit drops stays in its hex. It moves again only when a unit in that hex
+  picks it up.
 - In the set up, right click a counter, on the board or in the tray, to read what each
   value of the counter means. Escape, a click, or a second right click closes the box.
 
@@ -142,6 +148,20 @@ There are three ways to give a command. They give the same commands.
 - Each fire has its animation: tracers in the colours of the army, the shell of a gun, the
   flame, the smoke, and the burst. A small burst on the target shows the result.
 - The panel gives the action log with the rule, the dice, and the modifiers of each result.
+
+### Broken weapons and repair
+
+- A weapon that breaks down (rules 18.1, 38.1, 38.2) cannot fire. Its counter shows a dark
+  band with brass letters: "Repair 1" on a support weapon, and "Gun: repair 1" or "MG:
+  repair 1" on a vehicle. A support weapon also goes darker.
+- In each Rally Phase, you can try one repair of each broken weapon. For a support weapon,
+  an unbroken unit of your side must be in its hex. A brass shade shows each hex where you
+  can try a repair. Right click the unit, and find the repair in "Weapons and equipment".
+- The repair rolls one die. A 1 repairs the weapon. A 6 puts it out of action until the end
+  of the game. With each other number, the weapon stays broken until the next Rally Phase.
+- A vehicle weapon that is out until the end of the game shows a dark red band: "Gun out"
+  or "MG out". A support weapon that is out until the end of the game goes off the board. A
+  dark red shade stays on its hex for 4 seconds, and the log tells you of the loss.
 
 ### Undo
 
