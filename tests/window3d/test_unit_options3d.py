@@ -82,10 +82,10 @@ def test_a_pinned_unit_shows_each_hex_it_reaches_in_the_movement_phase(app):
         assert all(shades.get(h) in ("reach", "move", "focus", "track") for h in reach)
         assert any(shades.get(h) == "reach" for h in reach - steps), "the hexes past the next step are shaded"
 
-        # A click on a pale hex moves the unit there, one legal step at a time.
+        # A drag to a pale hex moves the unit there, one legal step at a time.
         far = max(reach - steps, key=lambda h: (snapshot.options[mover]["reach"][h], h))
         before = len(host.game.commands)
-        app.click(far)
+        assert app.drag_to(mover, far)
         wait_for(client, lambda s: next(u for u in s.view["units"] if u["id"] == mover).get("hex") == far)
         assert geometry.hex_id(*host.game.state.units[mover].hex) == far
         assert len(host.game.commands) - before >= 2, "a far hex is more than one step"

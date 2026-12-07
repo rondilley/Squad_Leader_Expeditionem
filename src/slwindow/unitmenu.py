@@ -140,8 +140,10 @@ def rows(
     phase_text: str = "",
     answer: dict[str, Any] | None = None,
     can_undo: bool = False,
+    drag: bool = False,
 ) -> list[MenuRow]:
-    """The rows of the menu of one unit."""
+    """The rows of the menu of one unit. With `drag` (the 3D window) the notes say to drag
+    the unit to a hex, because there a click only chooses the focus."""
     out: list[MenuRow] = []
     unit = _unit(view, unit_id) or {}
     if phase_text:
@@ -159,9 +161,10 @@ def rows(
         steps = [i for i in found if payload_of(legal[i]).get("action") in STEP_ACTIONS]
         if steps:
             hexes = {str(payload_of(legal[i]).get("hex")) for i in steps}
-            out.append(MenuRow(ROW_NOTE, f"Click a blue hex on the board to move one hex ({len(hexes)} hexes)."))
+            verb = "Drag the unit to" if drag else "Click"
+            out.append(MenuRow(ROW_NOTE, f"{verb} a blue hex on the board to move one hex ({len(hexes)} hexes)."))
             if answer and answer.get("kind") == "move" and len(answer.get("reach") or {}) > len(hexes):
-                out.append(MenuRow(ROW_NOTE, f"Click a pale blue hex to move there ({len(answer['reach'])} hexes)."))
+                out.append(MenuRow(ROW_NOTE, f"{verb} a pale blue hex to move there ({len(answer['reach'])} hexes)."))
         others = [i for i in found if i not in steps]
         for index in others[:GROUP_LIMIT]:
             out.append(MenuRow(ROW_COMMAND, row_text(legal[index], view), index))

@@ -305,6 +305,7 @@ class Chooser:
         hex_id: str | None,
         pinned: int | None,
         next_focus: Any,
+        act: bool = True,
     ) -> BoardClick:
         """A click on a hex of the board.
 
@@ -316,10 +317,13 @@ class Chooser:
            two windows), and the list narrows to the commands of that unit.
         3. A hex with no unit narrows the list to the entries that name the hex (a place
            of set up, for example). With no pinned unit a click sends nothing.
+
+        With `act` False (the 3D window, where a drag gives a command) the click only
+        chooses the focus: steps 1 and the fire group click do not occur.
         """
         if hex_id is None:
             return BoardClick(pinned)
-        if pinned is not None and hex_id != _position(view, pinned):
+        if act and pinned is not None and hex_id != _position(view, pinned):
             chosen = entries_for(legal, pinned, hex_id)
             if chosen:
                 self.unit = pinned
@@ -328,7 +332,7 @@ class Chooser:
                 self.scroll = 0
                 return BoardClick(pinned, chosen[0] if len(chosen) == 1 else None)
         fire = [i for i in entries_for(legal, None, hex_id) if payload_of(legal[i]).get("action") == GROUP_FIRE]
-        if len(fire) == 1:
+        if act and len(fire) == 1:
             # A click on the target of the fire group resolves it (rule 8.4).
             self.hex = None
             self.position = 0

@@ -68,7 +68,10 @@ def fire_group_text(state: State) -> str | None:
     if group is None:
         return None
     target = geometry.hex_id(*group.target)
-    return f"Your fire group aims at {target}. Add more units to it, or click {target} (or 'resolve the fire group') to fire."
+    return (
+        f"Your fire group aims at {target}. Add more units to it, or drag a unit of the group to {target} "
+        f"(click it in the 2D window), or use 'resolve the fire group' to fire."
+    )
 
 
 def phase_text(phase: str, sub_step: str = "") -> str:

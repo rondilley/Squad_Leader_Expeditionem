@@ -38,9 +38,16 @@ Play (H2), the same as the 2D window, through the same `HostClient` and `Chooser
 - a click on a hex: put the top unit of the hex in focus, and a second click takes the
   next unit of the stack. The command list narrows to the commands of that unit, and the
   overlay shades where it can move and what it can fire at. With no click the focus is
-  the unit that acted last.
-- a click on a shaded hex of the unit in focus: the list narrows to the commands of the
-  unit that name that hex, and when one is left the window plays it
+  the unit that acted last. A click only chooses the focus: a click on a unit while
+  another unit is in focus puts the clicked unit in focus, and it sends no command.
+- a drag of a unit of this side to a hex (`drag_to`): the command of that unit for that
+  hex, a move or a fire, goes to the host. A pale (reach) hex moves it there by the
+  cheapest path. When the unit has more than one command for the hex, the list narrows
+  to them. A drop on the target of the fire group resolves it.
+- the "Units in this hex" box (`slwindow.stackpick`): when the unit in focus shares its
+  hex, a box at the top right of the board shows each unit of the hex. A click on a row
+  puts that unit in focus, and the list, the menu, and the options follow it. A right
+  click on a row opens the menu of that unit.
 - the pointer over a hex: the line of sight from the focus unit to that hex, as shaded
   hexes, from the answer of the host (FR-34). The hex under the pointer comes from a ray
   through the lens against the flat tops of the hexes (`mesh.hex_on_ray`).
@@ -51,7 +58,7 @@ Play (H2), the same as the 2D window, through the same `HostClient` and `Chooser
   focus.
 - a pinned unit of the person's side: the host's options (`options_request`), the pale
   blue hexes it gets to in the Movement Phase and its field of fire in a fire phase. A
-  click on a pale blue hex moves it there (`move_to`).
+  drag to a pale blue hex moves it there (`move_to`).
 - a right click on a unit, or Ctrl and Space: the menu of the unit (`slwindow.unitmenu`,
   `slwindow.boxes`). In the set up a right click opens the "about this unit" box.
 - the set up tray (`slwindow.traycontrol`, `slwindow.traydraw`): a click or a drag of a
@@ -94,9 +101,10 @@ from panda3d.core import (
 )
 
 from slwindow import setup as setup_model
-from slwindow.choice import Chooser, is_watcher
+from slwindow.choice import GROUP_FIRE, Chooser, entries_for, is_watcher
+from slwindow.stackpick import hex_of as stackpick_hex
 from slwindow.traycontrol import SetupTrayControl
-from slwindow.overlay import hexes_of, next_focus, position_of, unit_ids, units_in, with_carried
+from slwindow.overlay import hexes_of, next_focus, payload_of, position_of, unit_ids, units_in, with_carried
 from slwindow3d import counters as counter3d
 from slwindow3d.indicators import Indicators
 from slwindow3d.mesh import HEIGHT_PER_LEVEL, THICKNESS, build_board_geom, build_textured_board, hex_on_ray, hex_world
@@ -211,12 +219,19 @@ class Board3DApp(ShowBase, SetupTrayControl):
         self._objectives_key: Any = None
         self._menu_hits: list[tuple[Any, Any]] = []
         self._menu_key: Any = None
+        # The "Units in this hex" box (`slwindow.stackpick`): its picture, the rows a click
+        # can choose, and the value that tells when to draw it again.
+        self._picker = None
+        self._picker_hits: list[tuple[Any, int]] = []
+        self._picker_key: Any = None
         self.about_unit: dict[str, Any] | None = None
         self._placed_last = False
         # The counter that the person drags to a hex during the set up, the pointer travel
         # of the drag, its picture under the pointer, and a drop that waits for the host to
         # take the counter off the board.
         self._carry: int | None = None
+        # The hex of a press on a unit in play: a release with no travel is a click there.
+        self._carry_hex: str | None = None
         self._carry_from = (0.0, 0.0)
         self._carry_moved = 0.0
         self._carried = None
@@ -255,7 +270,7 @@ class Board3DApp(ShowBase, SetupTrayControl):
             from direct.gui.OnscreenText import OnscreenText
 
             self._help = OnscreenText(
-                text="click pick  right click about  enter play  tab list  type find  esc clear  ctrl+z undo  "
+                text="click pick  drag move/fire  right click menu  enter play  tab list  type find  esc clear  ctrl+z undo  "
                 "ctrl+t 2D/3D  ctrl+r reset  ctrl+i overlay  ctrl+o options  ctrl+m sound  ctrl+q quit",
                 parent=self.a2dBottomLeft,
                 pos=(0.02, 0.04),
@@ -709,6 +724,75 @@ class Board3DApp(ShowBase, SetupTrayControl):
         except Exception as exc:  # a drawing defect must not end the game window
             print(f"the end of the game was not drawn: {exc!r}", file=sys.stderr)
 
+    # ---------------------------------------------------------- the units in this hex
+
+    def picker_rows(self) -> list[Any]:
+        """The rows of the "Units in this hex" box. The box is not in the set up, where
+        the tray chooses the unit."""
+        from slwindow import stackpick
+
+        if self.in_setup() or self.pinned is None:
+            return []
+        return stackpick.rows(self._view(), self.pinned, self._legal())
+
+    def pick_unit(self, unit_id: int) -> None:
+        """Put a unit of the box in focus: the list narrows to its commands, the overlay
+        shades its options, and the menu and the about box name it."""
+        self.pinned = unit_id
+        self.chooser.unit = unit_id if unit_id in self._unit_commands() else None
+        self.chooser.hex = None
+        self.chooser.position = 0
+        self.chooser.scroll = 0
+        if self.about_unit is not None:
+            units = {int(u["id"]): u for u in (self._view() or {}).get("units", []) or []}
+            self.show_about(units.get(unit_id))
+        self._draw_picker()
+
+    def click_picker(self, point: tuple[int, int], menu: bool = False) -> bool:
+        """A click on a row of the box puts that unit in focus. A right click opens the
+        menu of that unit, and an open menu changes to that unit. Return True when the
+        click chose a row."""
+        for rect, unit_id in self._picker_hits:
+            if rect.collidepoint(point):
+                menu = menu or self.menu_unit is not None
+                self.close_menu()
+                self.pick_unit(unit_id)
+                if menu:
+                    self.open_menu(unit_id)
+                return True
+        return False
+
+    def _draw_picker(self) -> None:
+        """Show, draw again, or hide the box for the unit in focus."""
+        picks = self.picker_rows()
+        if not picks:
+            if self._picker is not None and self._picker.rect is not None:
+                self._picker.hide()
+            self._picker_hits = []
+            self._picker_key = None
+            return
+        key = (tuple(picks), self._last_frame_id, self._window_size())
+        if key == self._picker_key:
+            return
+        self._picker_key = key
+        try:
+            from slwindow import stackpick
+            from slwindow3d.counters import _ensure_pygame
+            from slwindow3d.tray import Overlay2D
+
+            pygame = _ensure_pygame()
+            self._panel_fonts()
+            win_w, win_h = self._window_size()
+            board_w = max(200, win_w - self._hud_width)
+            width = min(stackpick.WIDTH, board_w - 16)
+            height = min(stackpick.height(len(picks), self._panel_font, self._panel_small), win_h - 16)
+            surface = pygame.Surface((width, height), pygame.SRCALPHA)
+            self._picker_hits = stackpick.draw(surface, picks, self._view(), self._panel_font, self._panel_small)
+            self._picker = self._picker or Overlay2D(self)
+            self._picker.show(surface, board_w - width - 8, 8, f"picker-{self.pinned}-{len(picks)}")
+        except Exception as exc:  # a drawing defect must not end the game window
+            print(f"the units in this hex box was not drawn: {exc!r}", file=sys.stderr)
+
     # ----------------------------------------------------------------- the unit menu
 
     def menu_key(self) -> None:
@@ -765,6 +849,7 @@ class Board3DApp(ShowBase, SetupTrayControl):
             str(getattr(snapshot, "phase_text", "") or ""),
             answers.get(self.menu_unit),
             bool(getattr(snapshot, "can_undo", False)),
+            drag=True,
         )
 
     def _draw_menu(self) -> None:
@@ -941,21 +1026,56 @@ class Board3DApp(ShowBase, SetupTrayControl):
             print(f"the set up tray was not drawn: {exc!r}", file=sys.stderr)
 
     def click(self, hex_id: str | None) -> None:
-        """A click on a hex: pin a unit, or choose a shaded hex of the pinned unit.
+        """A click on a hex chooses the focus and sends no command (a drag sends one).
 
-        The rules are `Chooser.board_click`, the same in the 2D window: the top unit of
-        the hex goes in focus and a second click takes the next one, and a hex that a legal
-        entry of the pinned unit names is a choice. A hex is a choice only because the host
-        named it (AR-06).
+        The rules are `Chooser.board_click` with `act` False: the top unit of the hex goes
+        in focus and a second click takes the next one. A click on an empty hex clears the
+        focus. In the set up a click places the counter of the tray.
         """
         if self.in_setup() and self._setup_click(hex_id):
             return
-        if self._move_to(hex_id):
-            return
-        picked = self.chooser.board_click(self._view(), self._legal(), hex_id, self.pinned, next_focus)
+        picked = self.chooser.board_click(self._view(), self._legal(), hex_id, self.pinned, next_focus, act=False)
         self.pinned = picked.pinned
-        if picked.send is not None:
-            self.send(picked.send)
+
+    def _grab_in_play(self, hex_id: str | None) -> int | None:
+        """The unit of this side that a press on this hex starts to drag, or None. The unit
+        in focus comes first when it is in the hex, else the top unit with a command."""
+        own = [u for u in with_carried(units_in(self._view(), hex_id), self._view()) if u.get("own")]
+        if not own:
+            return None
+        acting = self._unit_commands()
+        ids = [int(u["id"]) for u in own]
+        if self.pinned in ids and self.pinned in acting:
+            return self.pinned
+        return next((i for i in ids if i in acting), None)
+
+    def drag_to(self, unit_id: int | None, hex_id: str | None) -> bool:
+        """A unit dragged to a hex: the unit goes in focus, and its command for that hex
+        goes to the host. A pale (reach) hex moves it there by the cheapest path. When the
+        unit has more than one command for the hex, the list narrows to them. A drop on the
+        target of the fire group resolves it (rule 8.4). Return True when sent."""
+        if unit_id is None:
+            return False
+        self.pinned = unit_id
+        legal = self._legal()
+        self.chooser.unit = unit_id if unit_id in self._unit_commands() else None
+        self.chooser.hex = None
+        self.chooser.position = 0
+        self.chooser.scroll = 0
+        if hex_id is None or hex_id == stackpick_hex(self._view(), unit_id):
+            return False
+        if self._move_to(hex_id):
+            return True
+        chosen = entries_for(legal, unit_id, hex_id)
+        if len(chosen) == 1:
+            return self.send(chosen[0])
+        if chosen:
+            self.chooser.hex = hex_id
+            return False
+        fire = [i for i in entries_for(legal, None, hex_id) if payload_of(legal[i]).get("action") == GROUP_FIRE]
+        if len(fire) == 1:
+            return self.send(fire[0])
+        return False
 
     def _move_to(self, hex_id: str | None) -> bool:
         """A click on a pale (reach) hex of the pinned unit: the host moves the unit there
@@ -1061,6 +1181,14 @@ class Board3DApp(ShowBase, SetupTrayControl):
             # A click closes the box of the end of the game, and does nothing else.
             self.close_end()
             return
+        if pointer is not None and self._picker is not None and self._picker.rect is not None:
+            pixel = self._pixel(pointer)
+            on_menu = self._menu is not None and pixel is not None and self.menu_unit is not None and self._menu.point(pixel) is not None
+            point = self._picker.point(pixel) if pixel is not None and not on_menu else None
+            if point is not None:
+                # A press on the box of the hex chooses a unit, and never drags the board.
+                self.click_picker(point, menu=button == "mouse3")
+                return
         if button == "mouse1" and pointer is not None and self.menu_unit is not None:
             # A click on a row of the menu chooses it, and a click off the menu closes it.
             pixel = self._pixel(pointer)
@@ -1094,6 +1222,16 @@ class Board3DApp(ShowBase, SetupTrayControl):
                 self.lift(grabbed)
                 self.begin_carry(grabbed, pointer)
                 return
+        if button == "mouse1" and pointer is not None and not self.in_setup():
+            hex_id = self.hex_under_pointer()
+            grabbed = self._grab_in_play(hex_id)
+            if grabbed is not None:
+                # A press on a unit of this side with a command starts a drag of it. A
+                # release on a hex gives its command there; a release with no travel is a
+                # click, which only chooses the focus.
+                self.begin_carry(grabbed, pointer)
+                self._carry_hex = hex_id
+                return
         self._drag_button = button
         self._dragged = 0.0
         if pointer is not None:
@@ -1102,6 +1240,15 @@ class Board3DApp(ShowBase, SetupTrayControl):
     def _drag_stop(self, button: str) -> None:
         if button == "mouse1" and self._carry is not None:
             self._follow_carry()
+            press_hex, self._carry_hex = self._carry_hex, None
+            if press_hex is not None:
+                unit_id = self._carry
+                self._end_carry()
+                if self._carry_moved > CLICK_SLOP:
+                    self.drag_to(unit_id, self.hex_under_pointer())
+                else:
+                    self.click(press_hex)
+                return
             if self._carry_moved > CLICK_SLOP:
                 self.drop(self.hex_under_pointer())
             else:
@@ -1239,6 +1386,7 @@ class Board3DApp(ShowBase, SetupTrayControl):
         # sight answer arrives, and a mark expires between two frames of the host. It
         # redraws only when its model changed, and it never raises.
         self._update_tray(snapshot)
+        self._draw_picker()
         self._draw_menu()
         self._draw_objectives(snapshot)
         self._draw_end(snapshot)

@@ -231,8 +231,8 @@ def _to_movement(client: HostClient) -> GameView:
 
 
 @pytest.mark.slow
-def test_a_click_on_a_unit_and_then_on_its_hex_option_moves_it_in_3d(app):
-    """Slice 8 in the 3D window: the same board choice as the 2D window."""
+def test_a_click_on_a_unit_and_a_drag_to_its_hex_option_moves_it_in_3d(app):
+    """Slice 8 in the 3D window: a click chooses the unit, and a drag moves it."""
     engine = build_engine(SCENARIO)
     host = Host(engine, seed=3)
     embedded, client = connect(app, host)
@@ -261,7 +261,14 @@ def test_a_click_on_a_unit_and_then_on_its_hex_option_moves_it_in_3d(app):
         app.show_snapshot(snapshot)
         assert app.indicators.overlay.shades.get(destination) == "move"
         before = len(host.game.commands)
+        # A click on the destination is not a move: a drag of the unit is.
         app.click(destination)
+        assert len(host.game.commands) == before, "a click sends no command"
+        for _ in range(8):
+            if app.pinned == unit_id:
+                break
+            app.click(homes[unit_id])
+        assert app.drag_to(unit_id, destination)
         wait_for(client, lambda s: s.frame_id != snapshot.frame_id)
         record = host.game.commands[before]
         assert record["payload"]["action"] == "move" and record["payload"]["hex"] == destination

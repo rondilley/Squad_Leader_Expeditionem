@@ -99,9 +99,23 @@ Support weapons:
 There are three ways to give a command. They give the same commands.
 
 1. The board. Click a hex to put its top unit in focus. A second click gets the next unit
-   of the stack. The overlay shades where the unit can move and what it can fire at. Click
-   a shaded hex to give that command. When the hex has more than one command, the list on
-   the right shows them.
+   of the stack. The overlay shades where the unit can move and what it can fire at.
+
+   In the 3D window, a click only selects a unit. When a unit is in focus and you click a
+   different unit, the clicked unit goes in focus, and no command goes to the game. To
+   give a command, drag your unit to a shaded hex: a blue hex to move, or a red hex to
+   fire. When the hex has more than one command for the unit, the list on the right
+   shows them. In the 2D window, click a shaded hex to give that command.
+
+   When the hex has more than one unit, the "Units in this hex" box opens at the top
+   right of the board. It shows each unit of the hex, and a carried weapon shows below
+   its unit. The selected unit has a yellow border.
+
+   Click a row to select that unit. The list on the right, the shades of the overlay,
+   the unit menu, and the about box then show that unit. Right click a row to open the
+   menu of that unit. The box closes when you select a unit that is alone in its hex, or
+   when Escape clears the selection. The set up does not show the box, because you
+   select the unit in the tray.
 2. The unit menu. Right click a unit on the board, or click it and press Ctrl and Space.
    The menu shows the phase and each command of the unit in this phase, in groups: fire,
    smoke, close combat, move, weapons and equipment, and rally. Each row of a fire command
@@ -118,9 +132,10 @@ There are three ways to give a command. They give the same commands.
 - In the Movement Phase, the hexes of the next step are blue. The pale blue hexes are the
   hexes that the unit can get to in the remaining part of the phase, with its remaining
   movement factors.
-- Click a pale blue hex to move the unit there by the path of lowest cost. If a hex on the
-  path stops the move, the unit stays at the last hex it entered, and the window says where.
-  To select the path, click one blue hex at a time.
+- Drag the unit to a pale blue hex to move it there by the path of lowest cost. If a hex
+  on the path stops the move, the unit stays at the last hex it entered, and the window
+  says where. To select the path, drag the unit to one blue hex at a time. In the 2D
+  window, click the hex.
 - To move a weapon, move the unit that carries it. The move label names the weapon, for
   example "move 6-2-8 (with MMG) to C3". A weapon alone on a hex moves only after a unit in
   that hex picks it up in the Movement Phase.
@@ -191,9 +206,11 @@ without Ctrl.
 
 | Key or mouse | What it does |
 |---|---|
-| Click | Put a unit in focus, or give the command of a shaded hex |
+| Click | Put a unit in focus (2D window: or give the command of a shaded hex) |
+| Drag a unit of your side | Give its command for the hex where you release it: move or fire |
+| Click a row of "Units in this hex" | Select that unit of the stack |
 | Right click | Open the unit menu (in the set up: the about box) |
-| Drag | Move the board |
+| Drag where there is no unit of your side | Move the board |
 | Right-drag | Tilt and turn the 3D camera |
 | Wheel, plus, minus | Zoom |
 | Arrow keys | Move the board |
@@ -212,7 +229,8 @@ without Ctrl.
 | Ctrl and m | Sound off or on |
 | Ctrl and q | Stop the game |
 
-The 2D window has the same tray, menu, overlay, and buttons. Its own keys are Ctrl and f (fit
+The 2D window has the same tray, menu, overlay, and buttons, but not the "Units in this
+hex" box. Its own keys are Ctrl and f (fit
 the board in the window) and Ctrl and s (write a picture of the window).
 
 ## Save and continue a game

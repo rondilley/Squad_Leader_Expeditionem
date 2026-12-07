@@ -55,6 +55,9 @@ def test_the_steps_of_a_move_are_a_note_and_the_reach_is_counted():
     texts = [row.text for row in rows]
     assert "Click a blue hex on the board to move one hex (3 hexes)." in texts
     assert "Click a pale blue hex to move there (5 hexes)." in texts
+    dragged = [row.text for row in unitmenu.rows(VIEW, legal, 1, "", answer, can_undo=False, drag=True)]
+    assert "Drag the unit to a blue hex on the board to move one hex (3 hexes)." in dragged
+    assert "Drag the unit to a pale blue hex to move there (5 hexes)." in dragged
     assert not any(row.kind == ROW_COMMAND and row.text.startswith("move") for row in rows)
     assert (ROW_COMMAND, "turn to face 2") in _kinds(rows)
     assert rows[-1] == unitmenu.MenuRow(ROW_UNDO, "Undo: nothing to take back now")
