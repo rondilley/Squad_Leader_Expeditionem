@@ -3,8 +3,10 @@ slboards
 slcampaign
 slcards
 slcli
+slcollect
 slcore
 sldata
+slfarm
 slhost
 slruns
 slshape

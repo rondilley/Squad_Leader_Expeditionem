@@ -276,3 +276,8 @@ collection server of the project. The computer players learn from these games. Y
 change your answer in the menu at all times. The game sends a game only when you agreed and
 when you have a player key (`collect.key.txt`). `READ_ME_FIRST.txt` in the package tells
 what a sent game holds.
+
+To get a player key, ask for one on www.slexpeditionem.com with your name and your e-mail
+address. The key comes by e-mail as one line. In the menu, click the "Player key" field,
+paste the line (Ctrl+V), and push Enter. The menu then shows the name of the key. To use a
+different key, click "Change key".

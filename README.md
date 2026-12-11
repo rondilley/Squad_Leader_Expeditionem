@@ -80,6 +80,8 @@ ribbon that turns. A hill is a flat brown area with a crest line where the level
 
 `tools/make_docs_images.py` makes these pictures from the generator, the board drawing, and the 3D window. The game pictures have to have the `view3d` extra.
 
+The tool also makes the two pictures of the blog post `docs/blog/2026-12-10_could_ai_build_squad_leader.md`: `blog_3d_hill.png` and `blog_2d_board.png`. They show turn 3 of the armor scenario, with v7 on the axis side and v6 on the allied side. The 3D picture uses a closer camera: a picture can give `zoom` (a factor of the camera distance) and `focus` (a move of the camera target). A picture can give two agents, as `v7,v6`, one for each side.
+
 `docs/images/MANIFEST.json` gives the seed of each one, the release audit reads that
 manifest, and `tests/docs/test_documentation_images.py` makes each picture again and
 compares it. So each picture in this repository is the output of the code in it. A scan
@@ -266,13 +268,13 @@ Build the package on each system. PyInstaller does not build for a different sys
 
 ```
 python -m pip install -e ".[play,package]"
-python tools/package.py                                   # the collector is tars.uberadmin.com:5170
+python tools/package.py                                   # the collector is collect.slexpeditionem.com:5170
 python tools/package.py --collector HOST:5170 --collector-key <64 hex digits>
 ```
 
 A package for a different collector must have the address and the public key of that collector. `docs/COLLECTOR.md` tells how to get the key.
 
-The output is `dist/SquadLeaderExpeditionem/` and an archive: `SquadLeaderExpeditionem-<version>-windows-x64.zip` or `...-linux-x64.tar.gz`. The Windows folder is 142 MB, and the archive is 58 MB. `--dist DIR` writes to a different folder, and `--no-archive` makes no archive. The package does not have torch or numpy, so the menu offers the scripted computer players only.
+The output is `dist/SquadLeaderExpeditionem/` and an archive: `SquadLeaderExpeditionem-<version>-windows-x64.zip` or `...-linux-x64.tar.gz`. The Windows folder is 152 MB, and the archive is 62 MB. The Linux archive is 65 MB. `--dist DIR` writes to a different folder, and `--no-archive` makes no archive. The package does not have torch or numpy, so the menu offers the scripted computer players only.
 
 The folder has these texts:
 
@@ -282,22 +284,36 @@ The folder has these texts:
 
 The build removes the files of the libraries that the game does not use (`PRUNED` in `tools/package.py`). The build stops if a key file is in the folder.
 
+Build the Linux package with a portable Python, not the Python of the system. A package from the Python of a new Linux release must have the glibc of that release (Ubuntu 26.04: 2.42). The portable Python of uv must have only glibc 2.17. The X11 and C++ libraries of the build host are not in the package (`PRUNED`). The package from tars must have glibc 2.34 (the cryptography wheel), so it starts on Ubuntu 22.04, Debian 12, and newer:
+
+```
+uv venv --python 3.12 --managed-python .venv312
+uv pip install --python .venv312/bin/python -e ".[play,package]"
+.venv312/bin/python tools/package.py
+```
+
 Each game saves to the data directory of the player: `%LOCALAPPDATA%\SquadLeaderExpeditionem\games` on Windows and `~/.local/share/squad-leader-expeditionem/games` on Linux. The save file is the full record of the game: the seed, the switches, and each command with its source (`human`, `agent`, `route`, or `forced`). The trainer makes each position and each decision again from it. A game with no command of a person stays on the computer.
 
 In a LAN game only the host computer has the save file, and it records the commands of the two persons.
 
-When the player agreed and has a player key, the launcher sends the games at its start and after each game. The collector checks the key, plays each game again through the core, and keeps it. When the hashes of a game do not agree with the replay (a different version of the rules), the game goes to a different folder.
+When the player agreed and has a player key, the launcher sends the games at its start and after each game. The collector checks the key and the form of the game, and keeps it. Then the workstation plays each kept game again through the core (`sl-cli collect verify`). When the hashes of a game do not agree with the replay (a different version of the rules), the game goes to a different folder.
 
-`docs/COLLECTOR.md` is the runbook of the collector. It tells how to install the collector as a service for the Internet. It tells how to make the key pair, give the public key to the game, and make and revoke player keys. It also tells how to operate the collector, how to do a test, how to replace a key pair, and the bounds of a game. In short:
+`docs/COLLECTOR.md` is the runbook of the collector. It tells how to install the collector as a service and make the key pair. It also tells how to give the public key to the game, and how to make and revoke player keys. It tells how to operate the collector, how to do a test, how to replace a key pair, and the bounds of a game. In short:
 
-- Make a key for each player on the workstation: `sl-cli collect key add <name>`. The store is `collect_keys.key.txt`, and the player file is `collect_players/<name>/collect.key.txt`. Give the player that file. It goes next to the game executable. `sl-cli collect key revoke <name>` stops one key.
-- Copy the code to the collector host: `python tools/collect_deploy.py HOST`, or `python tools/collect_deploy.py --local` on the collector host. For the Internet, install it as a service: `sudo bash ~/squad_leader_collect/tools/collect_service.sh install` (a user of its own, a sandbox, limits, a restart, firewall limits, and daily backups). Without the service, the deploy starts a one-off collector for development.
-- After a new key, `python tools/collect_deploy.py --keys-only` copies the store. For the service, also run `sudo bash ~/squad_leader_collect/tools/collect_service.sh keys`. The collector reads the store with no restart.
-- The collector listens on TCP port 5170. The service keeps the games in `/var/lib/slcollect/data`, and the one-off collector in `~/squad_leader_collect_data`: `games/` (verified), `unverified/`, and `index.jsonl`. `sl-cli collect status --data <folder>` gives the counts.
-- To run a collector by hand: `sl-cli collect serve --data collected --keys collect_keys.key.txt --bind 0.0.0.0 --port 5170`. These are the default values. `--bind 127.0.0.1` keeps it on the local computer. `sl-cli collect key list` gives the names of the keys.
-- The collector has a key pair. The private key `collector_server.key.txt` stays on the collector, and `tools/collect_server.sh` makes it at the first install. `sl-cli collect server-key new` makes one by hand. The game has the public key (`slcollect.settings.DEFAULT_COLLECTOR_PUBLIC_KEY`). `collector.json` ("public_key") or `SL_COLLECTOR_KEY` changes it. `sl-cli collect server-key show` gives the public key of a key file.
-- The collector speaks no HTTP. A connection carries one packet sealed to the public key of the collector (X25519, HKDF-SHA256, ChaCha20-Poly1305), and one sealed answer. Only the private key of the collector opens the packet. The collector closes each connection that does not open into a game upload, and sends no byte back. Thus a scanner gets no banner, no status, and no error text.
-- In the sealed packet, an HMAC with the player key, a time, and a nonce show who sent it. The player key does not go on the network. Each part of a game has limits, and the collector refuses a part that is not in its limits.
+- The collector and the key issuer are one C executable, `slcollect` (`collector/`). It uses only the base system of OpenBSD: cc, make, libc, and libcrypto of LibreSSL. The collector host has no Python.
+- Copy the sources to the collector host: `python tools/collect_deploy.py HOST`. On the host, `doas sh ~/squad_leader_collect/tools/collect_service.sh install` builds the executable and runs its tests. Then it installs it with a user of its own, two rc.d daemons, limits, pf rules, and daily backups.
+
+  The collector starts as root, does chroot to `/var/slcollect`, and becomes its user before it reads from the network. It writes one syslog line for each connection. `cd collector && make fuzz` runs its fuzzer. `update` builds and installs a new version.
+- For a host where you cannot compile, `python tools/collect_package.py --build-host USER@BUILDHOST` makes a binary package on a build host of the same OpenBSD release and machine. It writes `dist/slcollect-VERSION-openbsd-RELEASE-MACHINE.tgz`. Copy it, its `.sha256` file, and `dist/collect_install.sh` to the host, and run `doas sh collect_install.sh`. The install examines the release, the checksums, and the tests of the package, and compiles nothing.
+- The keys are made on the collector host: `doas -u _slcollect slcollect key add <name>` gives the key line for the player. `slcollect key revoke <name>` stops one key, and `slcollect key list` gives each key. The collector reads the store with no restart.
+- A person gets a key from the key form of www.slexpeditionem.com. The form sends a GET request, and httpd writes it to `/var/www/logs/keyrequests.log`. The website has no CGI.
+
+  The key issuer (`slcollect issuer`, the service `slissuer`) reads the new lines of the log. It gives the key mail to sendmail, which puts it in the queue of smtpd on the host. The same address gets the same key again. The player pastes the line into the "Player key" field of the launcher. `docs/COLLECTOR.md` ("Keys from the website") gives the httpd configuration, the checks of a log line, the limits, and the mail.
+- The collector listens on TCP port 5170 and keeps the games in `/var/slcollect/data/incoming/`, with one line for each upload in `index.jsonl`. `slcollect status /var/slcollect/data` gives the counts on the host.
+- Copy the data directory to the workstation, then `sl-cli collect verify --data <copy>` plays each game again and puts it in `games/` (verified), `unverified/`, or `refused/`. `sl-cli collect status --data <copy>` gives the counts.
+- The collector has a key pair. The private key `/var/slcollect/keys/collector_server.key.txt` stays on the collector, and the install makes it. `slcollect server-key show FILE` gives the public key. The game has the public key (`slcollect.settings.DEFAULT_COLLECTOR_PUBLIC_KEY`). `collector.json` ("public_key") or `SL_COLLECTOR_KEY` changes it.
+- The collector speaks no HTTP and sends no control message. A connection carries one packet sealed to the public key of the collector (X25519, HKDF-SHA256, ChaCha20-Poly1305). The collector answers only an accepted upload: the packet opens, the game is in the form of the game client, and the player key is valid and in its limits. For each other packet it closes the connection and sends no byte. Thus a scanner gets no banner, no status, and no error text.
+- In the sealed packet, an HMAC with the player key, a time, and a nonce show who sent it. The player key does not go on the network. Each part of a game has limits.
 - `sl-cli collect send` sends the saved games of a computer by hand. `sl-cli launch` starts the launcher from the source tree.
 
 A LAN game: the host selects "you are the host". The launcher shows the address of the computer and a room code, and the host window accepts connections on port 8731. The other person selects "join a game" and types the address and the code.

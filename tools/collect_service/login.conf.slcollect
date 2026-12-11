@@ -1,0 +1,8 @@
+# The limits of the collector (tools/collect_service.sh install puts this file in
+# /etc/login.conf.d/slcollect). rc.d(8) uses the login class with the name of the script.
+# The collector holds 256 MB of packets at most (MAX_BUFFERED_BYTES).
+slcollect:\
+	:datasize=512M:\
+	:openfiles=1024:\
+	:maxproc=16:\
+	:tc=daemon:

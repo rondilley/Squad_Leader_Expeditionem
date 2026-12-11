@@ -60,6 +60,37 @@
       "commands": 245,
       "window": "slwindow3d",
       "camera": "3d"
+    },
+    {
+      "file": "blog_3d_hill.png",
+      "shows": "The 3D window close to the hill of scenario 4, in turn 3 of a game of v7 (axis) against v6 (allied): the German tanks at the hill, the German squads, a broken unit, and a demolition charge",
+      "tool": "tools/make_docs_images.py",
+      "width": 1440,
+      "height": 900,
+      "scenario": "s04_armor_probe",
+      "game_seed": 1,
+      "agent": "v7,v6",
+      "commands": 300,
+      "window": "slwindow3d",
+      "camera": "3d",
+      "zoom": 0.45,
+      "focus": [
+        -5.0,
+        -2.0
+      ]
+    },
+    {
+      "file": "blog_2d_board.png",
+      "shows": "The 3D window in its 2D camera mode, at the same position as blog_3d_hill.png: the two forces on the whole board, and the panel with the legal commands and the action log",
+      "tool": "tools/make_docs_images.py",
+      "width": 1440,
+      "height": 900,
+      "scenario": "s04_armor_probe",
+      "game_seed": 1,
+      "agent": "v7,v6",
+      "commands": 300,
+      "window": "slwindow3d",
+      "camera": "2d"
     }
   ]
 }

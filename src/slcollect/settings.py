@@ -25,12 +25,14 @@ from typing import Any
 
 from slcollect.keys import PLAYER_FILE, parse_public_key
 
-# The collector of the first tests (owner, 2026-10-27). The package can name another one in
-# `collector.json` next to the program, and `SL_COLLECTOR` changes it for one run.
-DEFAULT_COLLECTOR = "tars.uberadmin.com:5170"
-# The public key of that collector (protocol 2, 2026-11-28). It is not a secret: each copy of
-# the game has it. `collector.json` ("public_key") or `SL_COLLECTOR_KEY` changes it.
-DEFAULT_COLLECTOR_PUBLIC_KEY = "d0dc447fce0113202374b8bc30f0124b01dcba0507f75678bcb9282823ec9973"
+# The collector of the project (owner, 2026-12-10): `slcollect` on the OpenBSD host of the
+# website. The package can name another one in `collector.json` next to the program, and
+# `SL_COLLECTOR` changes it for one run. tools/package.py takes its defaults from here.
+DEFAULT_COLLECTOR = "collect.slexpeditionem.com:5170"
+# The public key of that collector (`slcollect server-key show` on the host, 2026-12-10). It is
+# not a secret: each copy of the game has it. `collector.json` ("public_key") or
+# `SL_COLLECTOR_KEY` changes it. Change the address and the key together.
+DEFAULT_COLLECTOR_PUBLIC_KEY = "37378340fabf6d6813171b6e84ff54f44c4fda61d5b9908601353f4bd0b86a3f"
 APP_NAME_WINDOWS = "SquadLeaderExpeditionem"
 APP_NAME_UNIX = "squad-leader-expeditionem"
 

@@ -1,0 +1,17 @@
+#!/bin/ksh
+#
+# The collector of played games (tools/collect_service.sh install puts this file in /etc/rc.d).
+# It starts as root: it reads the server key (root only), opens the port, then does
+# chroot(2) to /var/slcollect and becomes the user _slcollect before it reads a byte from the
+# network. It goes into the background after each check of its start. The login class
+# slcollect (/etc/login.conf.d/slcollect) gives its limits. It writes to syslog(3)
+# (facility daemon: /var/log/daemon), one line for each connection.
+
+daemon="/usr/local/sbin/slcollect"
+daemon_flags="serve --port 5170 --user _slcollect --chroot /var/slcollect --data /var/slcollect/data --keys /var/slcollect/keys/collect_keys.key.txt --server-key /var/slcollect/keys/collector_server.key.txt"
+
+. /etc/rc.d/rc.subr
+
+rc_reload=NO
+
+rc_cmd $1

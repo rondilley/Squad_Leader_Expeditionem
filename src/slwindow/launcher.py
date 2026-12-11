@@ -6,7 +6,12 @@ opponent, and the view. Play starts the game window as a second process of the s
 (`game_argv`), so each game has a new window and a new Panda3D. The launcher waits, and after
 the game it sends the saved games (`slcollect.client.send_pending`) on a thread of its own.
 
-The model (`Choice`, `game_argv`, `entries`) has no pygame, so the tests read it directly.
+The player gets a key by mail from the website (`slcollect issuer` on the collector host). The key mail has one
+line, and the player pastes it into the "Player key" field (`install_key_line`), which writes
+`collect.key.txt` to the data directory.
+
+The model (`Choice`, `game_argv`, `entries`, `install_key_line`) has no pygame, so the tests read
+it directly.
 """
 
 from __future__ import annotations
@@ -38,6 +43,10 @@ VIEWS = (("window3d", "3D window"), ("window", "2D window"))
 LAN_PORT = 8731
 # The scenarios of the menu: the project library (owner, 2026-10-16).
 LIBRARY_PREFIX = "lib"
+# The website where a person asks for a player key.
+KEY_SITE = "www.slexpeditionem.com"
+# The longest text of a field. A key line is a name of 64 characters or less, a space, and hex.
+FIELD_LIMITS = {"player_key": 200}
 
 CONSENT_TEXT = (
     "Squad Leader Expeditionem saves each game that you play on this computer.",
@@ -82,6 +91,21 @@ class Choice:
     # The code that a joining player types, and the code of a game that this computer hosts.
     room_code: str = ""
     host_code: str = ""
+    # The key line that the player pastes from the key mail.
+    player_key: str = ""
+
+
+def install_key_line(text: str, folder: Path | None = None):
+    """Write the key line of the key mail as the player file in the data directory.
+
+    Gives the player key. A line that is not `<name> <secret in hex>` is a KeyStoreError, and
+    the file of the player does not change.
+    """
+    from slcollect import keys as keystore
+
+    key = keystore.parse_key_line(text.strip(), "the pasted key")
+    keystore.write_player_file((folder or player_settings.data_dir()) / PLAYER_FILE, key)
+    return key
 
 
 def program() -> list[str]:
@@ -159,6 +183,8 @@ class Launcher:
     log: list[str] = field(default_factory=list)
     rects: dict[str, Any] = field(default_factory=dict)
     focus: str = ""
+    # True when the player clicked "Change key": the menu shows the key field again.
+    change_key: bool = False
     running: bool = True
     game: subprocess.Popen | None = None
 
@@ -181,7 +207,7 @@ class Launcher:
 
     def click(self, pos: tuple[int, int]) -> None:
         name = next((n for n, r in self.rects.items() if r.collidepoint(pos)), "")
-        self.focus = name if name in ("address", "room_code") else ""
+        self.focus = name if name in ("address", "room_code", "player_key") else ""
         if not name:
             return
         if name == "consent_yes":
@@ -197,6 +223,10 @@ class Launcher:
             self.choice.opponent = name[len("opponent_") :]
         elif name.startswith("view_"):
             self.choice.view = name[len("view_") :]
+        elif name == "change_key":
+            self.change_key = True
+            self.choice.player_key = ""
+            self.focus = "player_key"
         elif name == "send_toggle":
             self.settings.set_consent(not bool(self.settings.consent))
         elif name == "play":
@@ -209,14 +239,40 @@ class Launcher:
             return
         pygame = self.pygame
         text = getattr(self.choice, self.focus)
+        limit = FIELD_LIMITS.get(self.focus, 64)
         if event.key == pygame.K_BACKSPACE:
             text = text[:-1]
-        elif event.key in (pygame.K_TAB, pygame.K_RETURN):
+        elif event.key in (pygame.K_TAB, pygame.K_RETURN, pygame.K_KP_ENTER):
+            if self.focus == "player_key":
+                self.save_key()
+                return
             self.focus = "room_code" if self.focus == "address" else ""
             return
-        elif event.unicode and event.unicode.isprintable() and len(text) < 64:
+        elif event.key == pygame.K_v and getattr(event, "mod", 0) & pygame.KMOD_CTRL:
+            text = (text + self.clipboard()).replace("\r", " ").replace("\n", " ")[:limit]
+        elif event.unicode and event.unicode.isprintable() and len(text) < limit:
             text += event.unicode
         setattr(self.choice, self.focus, text)
+
+    def clipboard(self) -> str:
+        try:
+            return str(self.pygame.scrap.get_text() or "")
+        except Exception:  # noqa: BLE001 - no clipboard on this system: the player types the line
+            return ""
+
+    def save_key(self) -> None:
+        from slcollect.keys import KeyStoreError
+
+        try:
+            key = install_key_line(self.choice.player_key)
+        except (KeyStoreError, OSError) as exc:
+            self.log.append(f"the key is not saved: {exc}")
+            return
+        self.choice.player_key = ""
+        self.change_key = False
+        self.focus = ""
+        self.log.append(f"the player key {key.name} is saved")
+        threading.Thread(target=upload, args=(self.log,), daemon=True).start()
 
     def play(self) -> None:
         if self.game is not None and self.game.poll() is None:
@@ -307,8 +363,18 @@ class Launcher:
         self._text("Training data", (32, 498), self.small, DIM)
         self._button("send_toggle", "Send games: yes" if sending else "Send games: no", (32, 520, 200, 36), on=sending)
         key = player_settings.key_file()
-        status = f"player key: {key.name}" if key is not None else f"no player key: put {PLAYER_FILE} next to the game program"
-        self._text(status, (250, 530), self.small, DIM if key is not None else WARN)
+        if key is not None and not self.change_key:
+            from slcollect.keys import KeyStoreError, read_player_file
+
+            try:
+                status, colour = f"player key: {read_player_file(key).name}", DIM
+            except KeyStoreError:
+                status, colour = f"the key file {key.name} does not read: change the key", WARN
+            self._text(status, (250, 530), self.small, colour)
+            self._button("change_key", "Change key", (720, 522, 140, 32))
+        else:
+            self._field("player_key", "Player key: paste the line of the key mail (Ctrl+V), then push Enter", self.choice.player_key, (250, 524, 610, 32))
+            self._text(f"No key? Ask for one at {KEY_SITE}", (250, 560), self.small, WARN)
         busy = self.game is not None and self.game.poll() is None
         self._button("play", "The game is open" if busy else "Play", (620, 440, 240, 56), on=not busy)
         self._button("quit", "Quit", (760, 24, 100, 36))

@@ -1,0 +1,8 @@
+# The limits of the key issuer (tools/collect_service.sh install puts this file in
+# /etc/login.conf.d/slissuer). rc.d(8) uses the login class with the name of the script.
+# The issuer starts sendmail(8) for each key mail.
+slissuer:\
+	:datasize=128M:\
+	:openfiles=256:\
+	:maxproc=32:\
+	:tc=daemon:

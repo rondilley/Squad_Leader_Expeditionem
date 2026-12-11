@@ -1,26 +1,30 @@
-"""The check of an uploaded game: the save file lines, played again through the core.
+"""The check of a collected game: the save file lines, played again through the core.
 
-The collector keeps a game only when each command is legal in its frame and gives the hash
-that the player's game recorded. A game from a package with other rules or another board
-gives another hash, so the check finds it, and the collector keeps it apart as not verified.
+The C collector (`collector/`) keeps each game whose key, form, and bounds are good, in
+`DIR/incoming/`. The collector host has no rules core, so the workstation plays each game
+again on a copy of DIR (`verify_directory`, `sl-cli collect verify`):
 
-The header comes from the network, so the check reads it with limits (security review,
-2026-11-28). The board is always the board of the scenario: a header names no file. The seed
-is an integer of 0 to 2**63-1, and the switches are a small object of short texts. A game with
-no command is not kept.
+    DIR/games/<game_id>.jsonl        a game whose replay gives each recorded hash
+    DIR/unverified/<game_id>.jsonl   a game whose replay does not (another package version)
+    DIR/refused/<game_id>.jsonl      a game that is not a save file or not a scenario
+    DIR/verified.jsonl               one line for each checked game, with the result
 
-The collector runs the replays in its threads, `server.REPLAYS` at one time (owner,
-2026-11-28). The threads share one `Verifier` and its engines. A replay stops when its thread
-used `REPLAY_CPU_SECONDS` of processor time (`GameTooCostly`), so a game made to find a slow
-path of the rules cannot hold a replay slot.
+A game from a package with other rules or another board gives another hash, so the check
+finds it. The header comes from the network, so the check reads it with limits (security
+review, 2026-11-28). The board is always the board of the scenario: a header names no file.
+The seed is an integer of 0 to 2**63-1, and the switches are a small object of short texts. A
+game with no command is not kept. A replay stops at `REPLAY_CPU_SECONDS` of processor time
+(`GameTooCostly`), so a game made to find a slow path of the rules cannot hold the check.
 """
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from pathlib import Path
 from typing import Any
 
 from slcore.commands import Command
@@ -147,3 +151,43 @@ class Verifier:
                 return GameCheck(game_id, scenario, len(lines), humans, False, False, "", f"command {index} gives another hash")
         return GameCheck(game_id, scenario, len(lines), humans, True, bool(state.game_over), str(state.result or ""), "")
 
+
+
+def scenario_names() -> frozenset[str]:
+    """The scenarios that the package can play: each scenario file of `sldata`."""
+    from importlib import resources
+
+    folder = resources.files("sldata").joinpath("scenarios")
+    return frozenset(p.name[: -len(".json")] for p in folder.iterdir() if p.name.endswith(".json"))
+
+
+def verify_directory(data: Path, log=print) -> dict[str, int]:
+    """Play again each game of `data/incoming` that changed since its last check, and put a
+    copy in games/, unverified/, or refused/. Gives the counts."""
+    incoming = Path(data) / "incoming"
+    verifier = Verifier(scenario_names())
+    counts = {"verified": 0, "unverified": 0, "refused": 0, "same": 0}
+    record = Path(data) / "verified.jsonl"
+    for path in sorted(incoming.glob("*.jsonl")):
+        text = path.read_text(encoding="utf-8")
+        targets = {part: Path(data) / part / path.name for part in ("games", "unverified", "refused")}
+        if any(t.exists() and t.read_text(encoding="utf-8") == text for t in targets.values()):
+            counts["same"] += 1
+            continue
+        try:
+            game = [json.loads(line) for line in text.splitlines() if line.strip()]
+            result = verifier.check(game)
+            part = "games" if result.verified else "unverified"
+            row = {**asdict(result), "folder": part}
+        except (GameRejected, ValueError, SaveFileError) as exc:
+            part = "refused"
+            row = {"game_id": path.stem, "folder": part, "reason": str(exc)}
+        for other in targets.values():
+            other.unlink(missing_ok=True)
+        targets[part].parent.mkdir(parents=True, exist_ok=True)
+        targets[part].write_text(text, encoding="utf-8")
+        with record.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps({**row, "checked": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}, sort_keys=True) + "\n")
+        counts["verified" if part == "games" else part] += 1
+        log(f"{path.stem}: {part}" + (f" ({row.get('reason')})" if row.get("reason") else ""))
+    return counts

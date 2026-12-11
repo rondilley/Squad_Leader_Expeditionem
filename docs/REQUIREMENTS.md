@@ -36,7 +36,7 @@ The project is GPL-3 and non-commercial. The repository is `Squad_Leader_AI`. Th
 - Library scenario: one of the 12 project scenarios `lib01_grain_office` to `lib12_the_long_front`. A project tool makes each one from a slot of `src/sldata/library/slots.json`.
 - Farm: the Ubuntu hosts that play games for the workstation (`sl-cli farm serve`). At this time they are tars, case, kipp, and plex.
 - Package: the PyInstaller folder and archive that `tools/package.py` builds for players.
-- Collector: the HTTP server that keeps the games that persons played (`sl-cli collect serve`).
+- Collector: the TCP server that keeps the games that persons played (`slcollect serve`, a C program on the collector host).
 
 ### 0.3 Tiers
 
@@ -517,21 +517,23 @@ SR-11: A farm connection MUST prove the farm key with an HMAC-SHA256 of a nonce 
 
 *MVP.* Source: `src/slfarm/protocol.py`, `src/slfarm/envwire.py`.
 
-SR-12: Each upload to the collector MUST have the key name, a time, a nonce, and an HMAC-SHA256 with the key of the player. The HMAC MUST cover the method, the path, the time, the nonce, and the SHA-256 of the body. The key MUST NOT go on the wire.
+SR-12: Each upload to the collector MUST have the key name, a time, a nonce, and an HMAC-SHA256 with the key of the player. The HMAC MUST cover the key name, the time, the nonce, and the SHA-256 of the body. The key MUST NOT go on the wire.
 
 The collector MUST refuse these uploads:
 
 - a time more than 600 s from its clock
 - a nonce that it saw
 - an unknown key or a revoked key
-- more than 30 uploads of one key in 60 s
-- a body larger than 8 MB
+- more than 10 uploads of one key in 60 s, or more than 256 MB of one key in one day (each key can have its own limits)
+- a body larger than 4 MB
 
-Each player MUST have a key of their own (`sl-cli collect key add NAME`), so the owner can revoke one key. The key store is `collect_keys.key.txt`.
+Each player MUST have a key of their own (`slcollect key add NAME`), so the owner can revoke one key. The key store is `collect_keys.key.txt`.
 
-*MVP.* Source: `src/slcollect/wire.py`, `src/slcollect/keys.py`, `src/slcollect/server.py`.
+*MVP.* Source: `src/slcollect/wire.py`, `src/slcollect/keys.py`, `collector/serve.c`, `collector/keystore.c`.
 
-SR-13: An upload MUST hold only the lines of the save file and the package version. The collector MUST give no game to a client. Each upload MUST be sealed to the public key of the collector (owner, 2026-11-28). The collector MUST send no byte to a connection that does not open into a game upload. Each part of an upload MUST have limits. The key name and the game MUST NOT go on the network in clear text.
+SR-13: An upload MUST hold only the lines of the save file and the package version. The collector MUST give no game to a client. Each upload MUST be sealed to the public key of the collector (owner, 2026-11-28). Each part of an upload MUST have limits. The key name and the game MUST NOT go on the network in clear text.
+
+The collector MUST answer only an accepted upload: a packet that opens with its key, a body in the form of the game client, and a valid key in its limits. For each other packet, it MUST close the connection and send no byte (owner, 2026-12-09).
 
 *MVP for the first two sentences. Scale for TLS.* Source: `docs/ARCHITECTURE.md` section 8.1.
 
@@ -605,11 +607,13 @@ DR-08: A trace record MUST hold these fields: the game ID, the decision index, t
 
 *v0.3.*
 
-DR-09: The collector MUST play each upload again through the core (`slcollect.verify`). It MUST keep the game in `games/` when each command is legal and each hash agrees, and in `unverified/` when not. It MUST refuse a game with no command of a person. A game that a player continued comes again with more lines. The collector MUST keep the longer file when the older file is the start of it.
+DR-09: The collector MUST keep each accepted upload in `incoming/`. A game that a player continued comes again with more lines. The collector MUST keep the longer file when the older file is the start of it.
 
-`index.jsonl` MUST have one line for each kept upload: the time, the key, the address, the package, the folder, and the result of the check.
+The collector host has no Python, so the workstation MUST play each kept game again through the core (`sl-cli collect verify`, `slcollect.verify`). It MUST put the game in `games/` when each command is legal and each hash agrees, and in `unverified/` when not. It MUST put a game that is not a save file of a scenario of the package in `refused/`.
 
-*MVP.* Source: `src/slcollect/server.py`, `src/slcollect/verify.py`.
+`index.jsonl` MUST have one line for each kept upload: the time, the key, the address hash, the package, and the size. `verified.jsonl` MUST have one line for each checked game.
+
+*MVP.* Source: `collector/serve.c`, `src/slcollect/verify.py`.
 
 DR-10: The record of a collected game MUST be the save file of the host (`slhost.savegame`). Each command line MUST have its source (`human`, `computer`, `route`, or `forced`). The collector MUST NOT keep a second format.
 

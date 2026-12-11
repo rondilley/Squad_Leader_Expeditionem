@@ -47,10 +47,11 @@ Put the name of the file in place of GAME.jsonl.
 
 Your player key
 
-The game sends your games only when you agreed and when you have a player key. The project
-owner gives you a key file, collect.key.txt. Put it in this folder, next to the program, or
-in your data folder (below). Do not give your key file to other persons. With no key, your
-games stay on this computer, and the game sends nothing.
+The game sends your games only when you agreed and when you have a player key. To get a
+key, go to www.slexpeditionem.com and ask for one with your name and your e-mail address.
+The key comes by e-mail as one line. Start the game, click the "Player key" field in the
+menu, paste the line (Ctrl+V), and push Enter. Do not give your key to other persons. With
+no key, your games stay on this computer, and the game sends nothing.
 
 
 Where the game keeps your data

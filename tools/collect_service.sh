@@ -1,202 +1,246 @@
-#!/usr/bin/env bash
-# The collector of played games as a system service, for a collector on the Internet.
-# Run it as root on the collector host, from the staged copy that tools/collect_deploy.py makes:
+#!/bin/sh
+# The collector of played games and the key issuer as system services, on an OpenBSD host.
+# Run it as root on that host, from one of two copies:
 #
-#   sudo bash ~/squad_leader_collect/tools/collect_service.sh install    first time: user, code, keys, data, service
-#   sudo bash ~/squad_leader_collect/tools/collect_service.sh update     new code from the staged copy, restart
-#   sudo bash ~/squad_leader_collect/tools/collect_service.sh keys       new key store from the staged copy
-#   sudo bash ~/squad_leader_collect/tools/collect_service.sh status     state, public key, last log lines
-#   sudo bash ~/squad_leader_collect/tools/collect_service.sh backup     one backup copy now
-#   sudo bash ~/squad_leader_collect/tools/collect_service.sh uninstall  stop and remove the service (keeps the data)
+#   - a binary package from tools/collect_package.py (bin/slcollect, built on a build host of
+#     the same OpenBSD release and machine): the install builds nothing, for a host with no
+#     compiler or where the owner does not build;
+#   - the staged sources from tools/collect_deploy.py: the install builds with cc and make.
+#
+#   doas sh slcollect-VERSION-openbsd-RELEASE-MACHINE/tools/collect_service.sh install
+#
+#   doas sh ~/squad_leader_collect/tools/collect_service.sh install    first time: build, user, keys, data, services
+#   doas sh ~/squad_leader_collect/tools/collect_service.sh update     install the new program, restart
+#   doas sh ~/squad_leader_collect/tools/collect_service.sh status     state, public key, last log lines
+#   doas sh ~/squad_leader_collect/tools/collect_service.sh backup     one backup copy now
+#   doas sh ~/squad_leader_collect/tools/collect_service.sh uninstall  stop and remove the services (keeps the data)
+#
+# The collector is one C program, slcollect, that needs only the base system: cc, make, libc,
+# and libcrypto of LibreSSL (owner, 2026-12-09: no Python and no package on the host).
 #
 # The layout:
-#   user slcollect                  a system user with no login and no sudo
-#   /opt/slcollect/venv             the code (owner root, read-only for the service)
-#   /var/lib/slcollect/keys         the private key and the key store (slcollect, mode 700)
-#   /var/lib/slcollect/data         the games and the index (slcollect, mode 750, group slcollect)
-#   /var/backups/slcollect          the daily backup copies (root, mode 700), 14 are kept
-#   slcollect.service               systemd: sandbox, limits, restart; loads slcollect.nft
+#   user _slcollect                   a system user with no login
+#   /usr/local/sbin/slcollect         the program (root:bin, mode 555)
+#   /var/slcollect/keys               the private key and the key store (_slcollect, mode 700)
+#   /var/slcollect/data               the games and the index (_slcollect, mode 750)
+#   /var/slcollect/issuer             the state, the queue, and the failed requests of the key issuer (mode 700)
+#   /var/www/logs/keyrequests.log     the log of the key requests of httpd(8) (root:_slcollect, mode 640)
+#   /var/backups/slcollect            the daily backup copies (root, mode 700), 14 are kept
+#   /etc/rc.d/slcollect               the collector, port 5170
+#   /etc/rc.d/slissuer                the key issuer; mail through sendmail(8) to smtpd(8)
+#   /etc/login.conf.d/slcollect, slissuer   the limits of the two services
+#   /etc/pf.slcollect.conf            the pf anchor "slcollect": connection limits, no connection out
+#   /etc/newsyslog.conf               one line: newsyslog moves keyrequests.log each day, keeps 1
+#   /etc/daily.local                  one line: the daily backup
 #
-# The first install moves the one-off collector (tools/collect_server.sh) to the service: it
-# copies its key pair, its key store, and its games, so the public key does not change.
-set -euo pipefail
+# The keys of the players are made on this host: the key issuer adds a key for each request
+# of the website, and the owner adds a key with
+#   doas -u _slcollect slcollect key add NAME
+set -eu
 
 PORT=5170
-SERVICE_USER=slcollect
-OPT=/opt/slcollect
-STATE=/var/lib/slcollect
+SERVICE_USER=_slcollect
+PROGRAM=/usr/local/sbin/slcollect
+STATE=/var/slcollect
 KEYS=$STATE/keys
 DATA=$STATE/data
+ISSUER=$STATE/issuer
+REQUEST_LOG=/var/www/logs/keyrequests.log
+PF_ANCHOR=/etc/pf.slcollect.conf
 BACKUPS=/var/backups/slcollect
 KEEP_BACKUPS=14
 STAGE="$(cd "$(dirname "$0")/.." && pwd)"
-UNITS=(slcollect.service slcollect-backup.service slcollect-backup.timer)
+SERVICES="slcollect slissuer"
+OWNER="${DOAS_USER:-${SUDO_USER:-}}"
+NEWSYSLOG_LINE="$REQUEST_LOG	root:$SERVICE_USER	640  1     *    \$D0  B \"pkill -USR1 -u root -U root -x httpd\""
 
 die() { echo "ERROR $*" >&2; exit 1; }
-[ "$(id -u)" -eq 0 ] || die "run this script with sudo"
+[ "$(id -u)" -eq 0 ] || die "run this script with doas"
+[ "$(uname -s)" = OpenBSD ] || die "this script is for OpenBSD; this host is $(uname -s)"
 
-owner_home() {
-  local user="${SUDO_USER:-}"
-  [ -n "$user" ] && getent passwd "$user" | cut -d: -f6
+as_service() {  # run a command as the service user
+  su -s /bin/sh "$SERVICE_USER" -c "$*"
+}
+
+install_prebuilt() {  # bin/slcollect of a package from tools/collect_package.py
+  info="$STAGE/BUILD_INFO"
+  [ -f "$info" ] && [ -f "$STAGE/SHA256" ] || die "the package has no BUILD_INFO or SHA256"
+  built_release=$(sed -n 's/^release=//p' "$info")
+  built_machine=$(sed -n 's/^machine=//p' "$info")
+  [ "$built_release" = "$(uname -r)" ] && [ "$built_machine" = "$(uname -m)" ] ||
+    die "the package is for OpenBSD $built_release $built_machine; this host is $(uname -r) $(uname -m). Build a package on a host of the same release"
+  (cd "$STAGE" && sha256 -q -C SHA256 bin/slcollect bin/test_slcollect) || die "the checksums of the package do not agree with SHA256"
+  check=$(mktemp -d /tmp/slcollect-check.XXXXXXXX)
+  cp "$STAGE/bin/test_slcollect" "$check/"
+  (cd "$check" && ./test_slcollect test) || { rm -rf "$check"; die "the tests of the package failed on this host"; }
+  rm -rf "$check"
+  install -o root -g bin -m 555 "$STAGE/bin/slcollect" "$PROGRAM.new"
+}
+
+build_from_source() {  # collector/ of the staged copy from tools/collect_deploy.py
+  command -v cc >/dev/null && command -v make >/dev/null || die "no cc or make on this host: install a package from tools/collect_package.py"
+  build=$(mktemp -d /tmp/slcollect-build.XXXXXXXX)
+  cp -R "$STAGE/collector/." "$build/"
+  echo "building slcollect in $build"
+  (cd "$build" && make -s slcollect test_slcollect && ./test_slcollect test) || { rm -rf "$build"; die "the build or its tests failed"; }
+  install -o root -g bin -m 555 "$build/slcollect" "$PROGRAM.new"
+  rm -rf "$build"
 }
 
 install_code() {
-  [ -f "$STAGE/pyproject.toml" ] && [ -d "$STAGE/src/slcollect" ] || die "no staged copy in $STAGE; run tools/collect_deploy.py first"
-  python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)' || die "python3 is older than 3.12"
-  mkdir -p "$OPT"
-  rm -rf "$OPT/app"
-  mkdir -p "$OPT/app"
-  cp -r "$STAGE/src" "$STAGE/pyproject.toml" "$STAGE/README.md" "$STAGE/constraints.txt" "$OPT/app/"
-  [ -x "$OPT/venv/bin/python" ] || python3 -m venv "$OPT/venv"
-  echo "installing the code in $OPT/venv"
-  "$OPT/venv/bin/python" -m pip install -q --disable-pip-version-check --no-cache-dir "$OPT/app" -c "$OPT/app/constraints.txt"
-  install -m 644 "$STAGE/tools/collect_service/slcollect.nft" "$OPT/slcollect.nft"
-  install -m 755 "$STAGE/tools/collect_service.sh" "$OPT/collect_service.sh"
-  [ -f "$STAGE/docs/COLLECTOR.md" ] && install -m 644 "$STAGE/docs/COLLECTOR.md" "$OPT/COLLECTOR.md"
-  chown -R root:root "$OPT"
-  nft -c -f "$OPT/slcollect.nft" || die "the nftables rules of slcollect.nft do not load"
-}
-
-install_units() {
-  for unit in "${UNITS[@]}"; do
-    install -m 644 "$STAGE/tools/collect_service/$unit" "/etc/systemd/system/$unit"
-  done
-  systemctl daemon-reload
-}
-
-private_copy() {  # source target: a file for the service user only, written in one step
-  install -m 600 -o "$SERVICE_USER" -g "$SERVICE_USER" "$1" "$2.new"
-  mv -f "$2.new" "$2"
-}
-
-stop_one_off() {
-  local pidfile="$STAGE/collect.pid" pid
-  [ -f "$pidfile" ] || return 0
-  pid=$(cat "$pidfile")
-  if [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null && tr '\0' ' ' < "/proc/$pid/cmdline" | grep -q "collect serve"; then
-    echo "stopping the one-off collector ($pid)"
-    kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
-    for _ in $(seq 1 20); do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
+  if [ -f "$STAGE/bin/slcollect" ]; then
+    install_prebuilt
+  elif [ -f "$STAGE/collector/Makefile" ]; then
+    build_from_source
+  else
+    die "no package and no staged sources in $STAGE"
   fi
-  rm -f "$pidfile"
+  "$PROGRAM.new" version >/dev/null || { rm -f "$PROGRAM.new"; die "the new program does not start on this host"; }
+  mv -f "$PROGRAM.new" "$PROGRAM"
+  install -d -m 755 -o root -g wheel /usr/local/share/slcollect
+  install -m 555 -o root -g wheel "$STAGE/tools/collect_service.sh" /usr/local/share/slcollect/collect_service.sh
+  [ -f "$STAGE/docs/COLLECTOR.md" ] && install -m 444 -o root -g wheel "$STAGE/docs/COLLECTOR.md" /usr/local/share/slcollect/COLLECTOR.md
+  echo "$("$PROGRAM" version) is in $PROGRAM"
+}
+
+install_system() {
+  install -d -m 755 /etc/login.conf.d
+  for name in $SERVICES; do
+    install -m 555 -o root -g wheel "$STAGE/tools/collect_service/rc.d/$name" "/etc/rc.d/$name"
+    install -m 644 -o root -g wheel "$STAGE/tools/collect_service/login.conf.$name" "/etc/login.conf.d/$name"
+  done
+  install -m 600 -o root -g wheel "$STAGE/tools/collect_service/slcollect.pf" "$PF_ANCHOR"
+  pfctl -nf "$PF_ANCHOR" || die "the pf rules of $PF_ANCHOR do not load"
+  if grep -q '^anchor "slcollect"' /etc/pf.conf; then
+    pfctl -a slcollect -f "$PF_ANCHOR"
+    echo "pf: the anchor slcollect is loaded"
+  else
+    echo "WARNING /etc/pf.conf does not call the anchor slcollect. Add these lines near its end, then run pfctl -f /etc/pf.conf:"
+    echo "  anchor \"slcollect\""
+    echo "  load anchor \"slcollect\" from \"$PF_ANCHOR\""
+  fi
+}
+
+install_request_log() {
+  # httpd(8) appends to this file and keeps its owner and mode. newsyslog makes the next file
+  # with the same owner and mode, and keeps one old file for the issuer (keyrequests.log.0).
+  [ -f "$REQUEST_LOG" ] || touch "$REQUEST_LOG"
+  chown root:"$SERVICE_USER" "$REQUEST_LOG"
+  chmod 640 "$REQUEST_LOG"
+  grep -q "^$REQUEST_LOG[[:space:]]" /etc/newsyslog.conf || printf '%s\n' "$NEWSYSLOG_LINE" >> /etc/newsyslog.conf
+  install -d -m 700 -o "$SERVICE_USER" -g "$SERVICE_USER" "$ISSUER"
+  grep -q "keyrequest" /etc/httpd.conf 2>/dev/null || echo "WARNING /etc/httpd.conf has no location /keyrequest: see the DEPLOY.md of the website"
+  rcctl check smtpd >/dev/null 2>&1 || echo "WARNING smtpd does not run: rcctl enable smtpd && rcctl start smtpd"
 }
 
 wait_for_port() {
-  for _ in $(seq 1 60); do
-    if ss -ltnH "sport = :$PORT" | grep -q .; then return 0; fi
-    if ! systemctl is-active -q slcollect; then break; fi
+  i=0
+  while [ "$i" -lt 60 ]; do
+    netstat -an -p tcp | grep -Eq "\.$PORT .*LISTEN" && return 0
     sleep 0.5
+    i=$((i + 1))
   done
-  journalctl -u slcollect -n 30 --no-pager || true
-  die "the service does not listen on port $PORT"
+  grep slcollect /var/log/daemon | tail -n 30 || true
+  die "the collector does not listen on port $PORT"
 }
 
 public_key() {
-  runuser -u "$SERVICE_USER" -- "$OPT/venv/bin/sl-cli" collect server-key show --server-key "$KEYS/collector_server.key.txt"
+  "$PROGRAM" server-key show "$KEYS/collector_server.key.txt"
+}
+
+secure_layout() {
+  # The collector starts as root and does chroot(2) to $STATE: each directory to it must be
+  # of root and not writable by a group or other users (the collector checks this). The
+  # server key is for root only: the collector reads it before it becomes $SERVICE_USER.
+  chown root:wheel "$STATE"
+  chmod 755 "$STATE"
+  if [ -f "$KEYS/collector_server.key.txt" ]; then
+    chown root:wheel "$KEYS/collector_server.key.txt"
+    chmod 600 "$KEYS/collector_server.key.txt"
+  fi
 }
 
 cmd_install() {
-  getent passwd "$SERVICE_USER" >/dev/null || useradd --system --home-dir "$STATE" --no-create-home --shell /usr/sbin/nologin "$SERVICE_USER"
-  install -d -m 755 -o root -g root "$STATE"
+  if ! getent passwd "$SERVICE_USER" >/dev/null; then
+    useradd -L daemon -r 900..999 -g =uid -d /var/empty -s /sbin/nologin -c "Squad Leader Expeditionem collector" "$SERVICE_USER"
+  fi
+  install -d -m 755 -o root -g wheel "$STATE"
   install -d -m 700 -o "$SERVICE_USER" -g "$SERVICE_USER" "$KEYS"
   install -d -m 750 -o "$SERVICE_USER" -g "$SERVICE_USER" "$DATA"
-  install -d -m 700 -o root -g root "$BACKUPS"
+  install -d -m 700 -o root -g wheel "$BACKUPS"
   install_code
+  install_system
+  install_request_log
 
-  # The key pair and the key store of the one-off collector, so the public key does not change.
   if [ ! -f "$KEYS/collector_server.key.txt" ]; then
-    if [ -f "$STAGE/collector_server.key.txt" ]; then
-      private_copy "$STAGE/collector_server.key.txt" "$KEYS/collector_server.key.txt"
-      echo "the key pair of the one-off collector is in $KEYS"
-    else
-      runuser -u "$SERVICE_USER" -- "$OPT/venv/bin/sl-cli" collect server-key new --server-key "$KEYS/collector_server.key.txt"
-      echo "a NEW key pair: put its public key in the game (docs/COLLECTOR.md)"
-    fi
+    "$PROGRAM" server-key new "$KEYS/collector_server.key.txt" >/dev/null
+    echo "a NEW key pair: put its public key in the game (docs/COLLECTOR.md)"
   fi
-  [ -f "$KEYS/collect_keys.key.txt" ] || private_copy "$STAGE/collect_keys.key.txt" "$KEYS/collect_keys.key.txt"
+  secure_layout
 
-  # The games of the one-off collector.
-  local home old
-  home=$(owner_home || true)
-  old="${home:+$home/squad_leader_collect_data}"
-  stop_one_off
-  if [ -n "$old" ] && [ -d "$old" ] && [ -z "$(ls -A "$DATA")" ]; then
-    echo "copying the games from $old to $DATA"
-    cp -a "$old/." "$DATA/"
-    chown -R "$SERVICE_USER:$SERVICE_USER" "$DATA"
-    chmod -R u+rwX,g+rX,g-w,o-rwx "$DATA"
+  # The owner can read the games (group _slcollect), not the keys.
+  if [ -n "$OWNER" ]; then
+    usermod -G "$SERVICE_USER" "$OWNER"
+    echo "$OWNER is in the group $SERVICE_USER and can read $DATA after the next login"
   fi
 
-  # The owner can read the games (group slcollect), not the keys.
-  if [ -n "${SUDO_USER:-}" ]; then
-    usermod -a -G "$SERVICE_USER" "$SUDO_USER"
-    echo "$SUDO_USER is in the group $SERVICE_USER and can read $DATA after the next login"
-  fi
-
-  install_units
-  if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then
-    ufw allow "$PORT/tcp" comment "squad leader collector" >/dev/null
-    echo "ufw lets port $PORT/tcp in"
-  fi
-  systemctl enable --now slcollect.service slcollect-backup.timer
+  grep -q "collect_service.sh backup" /etc/daily.local 2>/dev/null || echo "/usr/local/share/slcollect/collect_service.sh backup" >> /etc/daily.local
+  rcctl enable slcollect slissuer
+  rcctl start slcollect slissuer
   wait_for_port
   cmd_backup
-  # The private key now lives only in $KEYS and in the backups, not in the home of the owner.
-  if [ -f "$STAGE/collector_server.key.txt" ]; then
-    shred -u "$STAGE/collector_server.key.txt" 2>/dev/null || rm -f "$STAGE/collector_server.key.txt"
-    echo "the staged copy of the private key in $STAGE is deleted"
-  fi
-  echo "the collector is a service on port $PORT"
+  echo "the collector is a service on port $PORT. Its public key:"
   public_key
 }
 
 cmd_update() {
-  [ -f /etc/systemd/system/slcollect.service ] || die "the service is not installed; run: install"
+  [ -f /etc/rc.d/slcollect ] || die "the services are not installed; run: install"
   install_code
-  install_units
-  systemctl restart slcollect.service
+  install_system
+  install_request_log
+  secure_layout
+  rcctl enable slcollect slissuer
+  rcctl restart slcollect slissuer
   wait_for_port
-  echo "the collector runs the new code"
-}
-
-cmd_keys() {
-  [ -f "$STAGE/collect_keys.key.txt" ] || die "no staged key store in $STAGE"
-  private_copy "$STAGE/collect_keys.key.txt" "$KEYS/collect_keys.key.txt"
-  echo "the collector reads the new key store at the next upload (no restart)"
+  echo "the collector and the key issuer run the new program"
 }
 
 cmd_status() {
-  systemctl --no-pager status slcollect.service | head -n 12 || true
-  systemctl --no-pager list-timers slcollect-backup.timer | head -n 3 || true
-  nft list table inet slcollect >/dev/null 2>&1 && echo "nftables: the table slcollect is loaded" || echo "nftables: the table slcollect is NOT loaded"
+  rcctl check slcollect || true
+  rcctl check slissuer || true
+  echo "key requests in the queue: $(find "$ISSUER/queue" -maxdepth 1 -name '*.req' 2>/dev/null | wc -l | tr -d ' '), failed: $(find "$ISSUER/failed" -maxdepth 1 -name '*.req' 2>/dev/null | wc -l | tr -d ' ')"
+  if pfctl -a slcollect -sr 2>/dev/null | grep -q .; then echo "pf: the anchor slcollect has rules"; else echo "pf: the anchor slcollect is EMPTY"; fi
+  "$PROGRAM" status "$DATA" || true
   public_key || true
-  journalctl -u slcollect -n 10 --no-pager || true
+  grep -E 'slcollect|slissuer' /var/log/daemon | tail -n 10 || true
 }
 
 cmd_backup() {
-  install -d -m 700 -o root -g root "$BACKUPS"
-  local target
+  install -d -m 700 -o root -g wheel "$BACKUPS"
   target="$BACKUPS/slcollect-$(date -u +%Y%m%dT%H%M%SZ).tar.gz"
-  (umask 077 && tar -czf "$target" -C "$STATE" keys data)
+  parts="keys data"
+  [ -d "$ISSUER" ] && parts="$parts issuer"
+  # shellcheck disable=SC2086
+  (umask 077 && tar -czf "$target" -C "$STATE" $parts)
   echo "backup: $target"
   ls -1t "$BACKUPS"/slcollect-*.tar.gz | tail -n +"$((KEEP_BACKUPS + 1))" | xargs -r rm -f
 }
 
 cmd_uninstall() {
-  systemctl disable --now slcollect.service slcollect-backup.timer 2>/dev/null || true
-  for unit in "${UNITS[@]}"; do rm -f "/etc/systemd/system/$unit"; done
-  systemctl daemon-reload
-  nft delete table inet slcollect 2>/dev/null || true
-  echo "the service is removed. The keys and the games stay in $STATE, the backups in $BACKUPS,"
-  echo "and the user $SERVICE_USER stays. Remove them by hand when you do not need them."
+  rcctl stop slissuer slcollect 2>/dev/null || true
+  rcctl disable slissuer slcollect 2>/dev/null || true
+  for name in $SERVICES; do rm -f "/etc/rc.d/$name" "/etc/login.conf.d/$name"; done
+  pfctl -a slcollect -F rules 2>/dev/null || true
+  echo "the services are removed. The program stays in $PROGRAM, the keys and the games in $STATE,"
+  echo "the backups in $BACKUPS, and the user $SERVICE_USER stays. Remove by hand the anchor lines"
+  echo "of /etc/pf.conf, the line of /etc/newsyslog.conf, and the line of /etc/daily.local."
 }
 
 case "${1:-}" in
   install) cmd_install ;;
   update) cmd_update ;;
-  keys) cmd_keys ;;
   status) cmd_status ;;
   backup) cmd_backup ;;
   uninstall) cmd_uninstall ;;
-  *) sed -n '2,12p' "$0"; exit 2 ;;
+  *) sed -n '2,17p' "$0"; exit 2 ;;
 esac

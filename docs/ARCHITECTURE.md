@@ -660,9 +660,9 @@ Mitigation: the host uses `websockets` with the selector loop policy on Windows,
 
 ### 8.1 The package for players, and the collection of played games (2026-10-27)
 
-The decision: the package is a PyInstaller folder for each system (`tools/package.py`), with the launcher as its entry (`slcli.frozen_main`, `slwindow.launcher`). The packaged game sends each game at its end to a collector (`slcollect`, `sl-cli collect serve`), in each mode: person against person, person against computer, and computer against computer.
+The decision: the package is a PyInstaller folder for each system (`tools/package.py`), with the launcher as its entry (`slcli.frozen_main`, `slwindow.launcher`). The packaged game sends each game at its end to a collector (`slcollect serve`, the C program of `collector/`), in each mode: person against person, person against computer, and computer against computer.
 
-It sends only when the player agreed at the first start and has a player key. The first collector is `tars.uberadmin.com:5170` (owner, 2026-10-27). An Internet collector with its own name comes when the game is published.
+It sends only when the player agreed at the first start and has a player key. The collector is `collect.slexpeditionem.com:5170` on an OpenBSD host (owner, 2026-12-09).
 
 The launcher (`slwindow/launcher.py`) is `sl-cli launch`, and it is the entry of the package when the program gets no arguments (`slcli/frozen_main.py`). With arguments, the same program is `sl-cli`. The launcher shows the consent question one time, and then it shows a menu:
 
@@ -677,23 +677,35 @@ The record is the save file of the host (`slhost.savegame`). A game is its seed,
 
 The wire is plain TCP with no HTTP (owner, 2026-11-28, protocol 3). The collector has an X25519 key pair. The private key stays on the collector, and each copy of the game has the public key. One connection carries one packet: the game sends the packet and closes its side, and the collector sends one sealed answer and closes.
 
-The packet is sealed to the public key: an ephemeral X25519 key, HKDF-SHA256, and ChaCha20-Poly1305 (`slcollect.wire`). In the seal are the key name, a time, a nonce, an HMAC-SHA256, and the upload. The HMAC covers the key name, the time, the nonce, and the hash of the upload. The collector refuses a time more than 600 s from its clock and a nonce that it saw. Each player has a key of their own (`slcollect.keys`), so the owner can revoke one key.
+The packet is sealed to the public key: an ephemeral X25519 key, HKDF-SHA256, and ChaCha20-Poly1305 (`slcollect.wire`). In the seal are the key name, a time, a nonce, an HMAC-SHA256, and the upload. The HMAC covers the key name, the time, the nonce, and the hash of the upload. The collector refuses a time more than 600 s from its clock and a nonce that it saw. Each player has a key of their own (`slcollect.keys` on the side of the game, `collector/keystore.c` on the collector), so the owner can revoke one key.
 
-The collector drops each packet that does not open into an authentication line and an upload. It closes the connection and sends no byte: no banner, no status, and no error text.
+The collector answers only an accepted upload (owner, 2026-12-09). The packet must open with its key, and the body must be in the exact form of the game client. The player key must be valid and in its limits. The answer is one sealed object, `{"accepted": true, "game_id": ..., "stored": ...}`.
+
+For each other packet, the collector closes the connection and sends no byte: no banner, no status, and no error text. The cause goes to the log of the collector only. The game cannot know the cause, so it keeps the game for the next try. It stops after 3 games in a row with no answer (`slcollect.client.MAX_DROPS`).
 
 Why: the owner wants less scan and attack traffic on the service (owner, 2026-11-28). A scanner that gets no answer finds no service. The collector does one decryption for it and no more work. The answer to a packet that opens is sealed with the session key of that packet.
 
-Why no HTTP: an earlier version used HTTP, so that the game could use `urllib` and a TLS proxy could go in front. The seal replaces TLS, and an HTTP server puts a request parser in front of the decryption. The owner told the project to make a listener with no banner. Thus the collector reads bytes to the half close and parses nothing before the decryption. asyncio holds the connections, and a pool of threads does the decryption and the replay.
+Why no HTTP: an earlier version used HTTP, so that the game could use `urllib` and a TLS proxy could go in front. The seal replaces TLS, and an HTTP server puts a request parser in front of the decryption. The owner told the project to make a listener with no banner. Thus the collector reads bytes to the half close and parses nothing before the decryption. One thread with a `poll()` loop holds the connections and does the decryption and the checks.
+
+The collector is a C executable (owner, 2026-12-09). The OpenBSD host has no Python, and the owner does not want to install it. The executable uses only the base system: cc, make, libc, and libcrypto of LibreSSL (X25519, HKDF, ChaCha20-Poly1305, HMAC). It runs in `pledge(2)` and `unveil(2)`.
+
+The alternative was the Python collector with a Python package on the host. It adds an interpreter and its libraries to the attack surface of a host with a public port.
+
+Where the C executable breaks: a parser in C can have memory defects. The mitigation: the parser of the body has no recursion and checks each bound first. A differential test on the OpenBSD host gives thousands of random and changed bodies to the C parser. It compares each verdict with the Python reference (`collector/test/make_cases.py`, `tests/collect/test_c_collector.py`).
 
 The alternative was TLS with a proxy in front of the collector. TLS answers each scanner with a handshake and a certificate, so a scanner can see the service. Where the seal breaks: the public key is in each copy of the game, so a person with the game can seal a packet. The HMAC of the player key, the bounds, the replay check, and the quotas stop those packets.
 
-The seal does not stop the packets that arrive at the port. The service mode loads nftables limits for each address. A new key pair stops each game that has the previous public key, so the deploy does not replace the private key. `docs/COLLECTOR.md` gives the steps to make, install, and replace the key pair.
+The seal does not stop the packets that arrive at the port. The service mode loads pf limits for each address. A new key pair stops each game that has the previous public key, so the deploy does not replace the private key. `docs/COLLECTOR.md` gives the steps to make, install, and replace the key pair.
 
-The limits for the Internet (security review, 2026-11-28): the collector limits the connections in total and for each address, and the read of each packet has a deadline. It parses an upload only after the player key, and each part of a game has limits. Each key has a rate, daily quotas, and one upload at a time. The verifier reads no file name from a header. The replays run in the threads of the collector, 5 at one time, and each one stops at 60 s of processor time. The body must be in the exact form of the client. The guard (`slcollect.guard`) blocks an address that probes the collector and suspends a key that sends what the client cannot make (owner, 2026-11-28).
+The limits for the Internet (security review, 2026-11-28): the collector limits the connections in total and for each address, and the read of each packet has a deadline. It parses an upload only after the player key, and each part of a game has limits. Each key has a rate (10 uploads in 60 s) and a daily quota (256 MB), and the owner can give one key other limits (`slcollect key limits`).
 
-The nonces stay after a restart, and the index keeps a hash of the network address. For the Internet, the collector runs as a systemd service (`tools/collect_service.sh`): a user of its own, a sandbox, limits, a restart, and daily backups. `docs/COLLECTOR.md` gives each limit, the tests, and the risks that stay.
+The body must be in the exact form of the client (`collector/canon.c`). The guard (`collector/guard.c`) blocks an address that probes the collector and stops a key that sends what the client cannot make (owner, 2026-11-28).
 
-The collector plays each game again (`slcollect.verify`) and keeps it in `games/` when each hash agrees, or in `unverified/` when not. A game with no command of a person is kept too, with `human_commands` 0 in the index (owner, 2026-11-27). The computer games give the load tests of the collector many concurrent games. A resumed game comes again with more lines, and the collector keeps the longer file when the older one is the start of it.
+The nonces stay after a restart, and the index keeps a hash of the network address. For the Internet, the collector runs on an OpenBSD host as an rc.d(8) service (`tools/collect_service.sh`): a user of its own, limits, pf rules, and daily backups. `docs/COLLECTOR.md` gives each limit, the tests, and the risks that stay.
+
+The collector keeps each accepted game in `incoming/`. The rules core is Python, so the collector does not play the games again. The workstation plays each game of a copy of the data again (`sl-cli collect verify`, `slcollect.verify.verify_directory`), and sorts it. A game goes to `games/` when each hash agrees, to `unverified/` when not, or to `refused/`. A game with no command of a person is kept too (owner, 2026-11-27). A resumed game comes again with more lines, and the collector keeps the longer file when the older one is the start of it.
+
+Where the subsequent check breaks: the collector keeps a game that the replay refuses, so a player with a valid key can fill the disk with false games. The quota of each key, the bounds of each game, and the minimum of free disk (1 GiB) limit it. The index gives the key of each game, so the owner can revoke it.
 
 Why: a player must have the game with no Python install, and the decisions of persons are necessary for the computer players. The save file and the replay check exist, so the collection adds only a signed upload and a store.
 
@@ -706,8 +718,7 @@ The alternatives:
 Where it breaks:
 
 - PyInstaller builds only for the system it runs on. The Linux package must have a Linux build.
-- A game from a package with other rules gives other hashes, so the collector cannot make sure of it.
-- The server is plain HTTP. On the Internet the key name and the address of the player go in clear text.
+- A game from a package with other rules gives other hashes, so the replay cannot make sure of it.
 - A player can send false games with a valid key. The replay check stops a game that the rules do not let occur, but not a game that a script played.
 
 The mitigation:
@@ -722,7 +733,33 @@ Privacy: the launcher shows the question one time before it sends (`slcollect.se
 
 The files of the collection:
 
-- The key store of the collector is `collect_keys.key.txt`. `sl-cli collect key add NAME` writes a key to it and the player file `collect_players/NAME/collect.key.txt`.
+- The key store of the collector is `/var/slcollect/keys/collect_keys.key.txt`, a text file (`sl-collect-keys 2`). `slcollect key add NAME` on the collector host writes a key to it and gives the key line for the player.
+
+The keys from the website (2026-12-09). A person gives an e-mail address and a player name on www.slexpeditionem.com. The form sends a GET request to `/keyrequest`. httpd(8) of OpenBSD answers with a redirect and writes one line to its own log, `keyrequests.log`. The key issuer (`slcollect issuer`, `collector/issuer.c`, the service `slissuer`) reads the new lines of that log. It gives the key mail to sendmail(8), which puts it in the queue of smtpd(8) of the host (owner, 2026-12-09). The player pastes the line into the launcher (`slwindow.launcher.install_key_line`).
+
+The collector is on the OpenBSD host of the website, with the name `collect.slexpeditionem.com`.
+
+Why the log of the web server: the owner wants no CGI and no Python on the web server (2026-12-09). Each program that runs for a request adds to the attack surface. httpd writes the request line with its query, so the static configuration is sufficient.
+
+The web server and the issuer share only one file, which the web server writes and the issuer reads. Thus the website has no access to the key store, and the issuer has no network port. The key store on the collector is the authoritative store. The issuer is its only writer, and a lock file stops a second writer.
+
+The first design had a CGI intake that wrote a spool file. The log design removed it.
+
+Where the log breaks: httpd does not encode the query in the log, so a line can have each byte of the request. The issuer accepts a line only when each part agrees with one strict pattern, and the query has only the characters of a URL-encoded form. The browser gets the same redirect for each request, so the page cannot tell a person about an error in the form. The checks of the form in the browser (`required`, `type="email"`, `pattern`) catch most errors first.
+
+The log has the e-mail addresses. Its mode is 640 for the group of the issuer, and newsyslog keeps one used log.
+
+The collector reads the store again when it changes, so a new key needs no restart. The keys are made only on the collector host, and the deploy copies no key.
+
+Why a random key name: the e-mail address and the key are unique, and two persons can have the same player name (owner, 2026-12-09). An e-mail address in the key name would go into each upload and into the training data. The key store keeps the address and the player name.
+
+Why the mail is the check: only the owner of the mailbox gets the key, so a second step is not necessary. A second request sends the same key to the same address. Thus one address cannot get a second key. A stranger who gives the address only sends the key to its owner.
+
+The alternatives: an HTTP endpoint of the collector that makes keys. It puts a parser and a database write in front of the store, and the owner wants no HTTP on the collector. A key in the web page with no mail: a script could get many keys, and the address would have no check.
+
+Where it breaks: a script can send requests for many addresses, and the host sends a mail to each one. The mail could go to the spam folder, and the person gets no key.
+
+The mitigation: the limits of each address (one mail in 15 minutes, 5 in a day), of each sender (10 in an hour), and of the issuer (100 mails in an hour, then the requests wait). The mail has no text of the requester. SPF, DKIM, and DMARC records for the domain (`docs/COLLECTOR.md`).
 - `slcollect.settings` gives the data directory of the player: `%LOCALAPPDATA%\SquadLeaderExpeditionem` on Windows and `~/.local/share/squad-leader-expeditionem` on Linux. The tests set it with `SL_DATA_DIR`.
 - `slhost.savegame.check_lines` reads the parsed lines of a save file. The host uses it for `--resume`, and the collector uses it before the replay.
 
@@ -1411,11 +1448,11 @@ Squad_Leader_AI/
     slfarm/                      protocol.py (the HMAC challenge, the job check), server.py (the
                                  farm host), client.py (the job sender and the PPO bridges),
                                  envwire.py (the PPO commands and decisions as checked JSON)
-    slcollect/                   the collection of played games (section 8.1): wire.py (the sealed
-                                 upload), keys.py (a key for each player and the collector key pair), verify.py (the replay
-                                 check), server.py (the collector), guard.py (the blocks of
-                                 addresses and keys that probe the collector), client.py (the uploader),
-                                 settings.py (the data directory, the consent, the collector address)
+    slcollect/                   the collection of played games, the side of the game and of the
+                                 workstation (section 8.1): wire.py (the sealed upload), keys.py
+                                 (the player key file), client.py (the uploader), verify.py (the
+                                 replay check of a copy of the collector data), settings.py (the
+                                 data directory, the consent, the collector address)
     slwindow/                    the desktop window, a consumer of the host protocol
       app.py                     the window, the loop, the keys, and the pointer
       client.py                  the protocol client on a task of its own
@@ -1490,12 +1527,16 @@ Squad_Leader_AI/
     cards/                       the scenario card
     cli/                         the agent registry, the gate seeds, and the worker limit
     farm/                        the farm server, the jobs, and the PPO environments on the farm
-    collect/                     the signed upload, the keys, and the collector
+    collect/                     the signed upload, the keys, the replay check, and the C collector on an OpenBSD host
     shape/                       the shape study
     docs/                        the pictures of the documentation are made again and compared
+  collector/                     slcollect, the collector and the key issuer in C for OpenBSD
+                                 (section 8.1): serve.c, issuer.c, canon.c (the exact form of
+                                 the body), crypto.c, keystore.c, guard.c, and test/
   tools/                         audit_release.py (the release audit), package.py (the package),
                                  farm_deploy.py and farm_worker.sh (the farm hosts),
-                                 collect_deploy.py and collect_server.sh (the collector),
+                                 collect_deploy.py, collect_package.py (the binary package),
+                                 and collect_service.sh (the collector),
                                  make_docs_images.py, make_protocol_schema.py,
                                  make_tank_sound.py, summarize_gates.py
   docs/images/                   the pictures of the documentation, and a manifest with the

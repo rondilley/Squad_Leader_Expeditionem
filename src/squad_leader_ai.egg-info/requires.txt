@@ -1,7 +1,5 @@
 websockets>=13
-
-[browser]
-playwright>=1.47
+cryptography>=42
 
 [desktop]
 pygame-ce>=2.5
@@ -17,6 +15,9 @@ transformers>=4.44
 peft>=0.12
 datasets>=2.20
 accelerate>=0.33
+
+[package]
+pyinstaller>=6.10
 
 [play]
 panda3d>=1.10

@@ -66,6 +66,10 @@ class Picture:
     commands: int = 0
     # The camera mode of the 3D window for a game picture: "2d" (from above) or "3d".
     mode: str = ""
+    # A closer camera: the distance of the whole-board view times `zoom`, and the target moved
+    # by `focus` (world units, east and north) from the centre of the board.
+    zoom: float = 1.0
+    focus: tuple[float, float] = (0.0, 0.0)
 
     def entry(self) -> dict[str, Any]:
         out: dict[str, Any] = {"file": self.name, "shows": self.shows, "tool": TOOL}
@@ -78,6 +82,9 @@ class Picture:
             out["commands"] = self.commands
             out["window"] = "slwindow3d"
             out["camera"] = self.mode
+            if self.zoom != 1.0 or self.focus != (0.0, 0.0):
+                out["zoom"] = self.zoom
+                out["focus"] = list(self.focus)
         else:
             out["board_type"] = self.board_type
             out["board_seed"] = self.board_seed
@@ -145,6 +152,35 @@ PICTURES = (
         commands=245,
         mode="3d",
     ),
+    # The two pictures of the blog post `docs/blog/2026-12-10_could_ai_build_squad_leader.md`.
+    Picture(
+        name="blog_3d_hill.png",
+        shows="The 3D window close to the hill of scenario 4, in turn 3 of a game of v7 (axis) "
+        "against v6 (allied): the German tanks at the hill, the German squads, a broken unit, and "
+        "a demolition charge",
+        width=1440,
+        height=900,
+        scenario="s04_armor_probe",
+        game_seed=1,
+        agent="v7,v6",
+        commands=300,
+        mode="3d",
+        zoom=0.45,
+        focus=(-5.0, -2.0),
+    ),
+    Picture(
+        name="blog_2d_board.png",
+        shows="The 3D window in its 2D camera mode, at the same position as blog_3d_hill.png: "
+        "the two forces on the whole board, and the panel with the legal commands and the "
+        "action log",
+        width=1440,
+        height=900,
+        scenario="s04_armor_probe",
+        game_seed=1,
+        agent="v7,v6",
+        commands=300,
+        mode="2d",
+    ),
 )
 
 
@@ -165,14 +201,13 @@ def game_snapshot(spec: Picture) -> GameView:
     """The snapshot of the host at the position of the spec, the input of each window.
 
     The two seats play with the scripted agent the spec names, so the picture holds a real
-    position of a real game and not a set up that this file arranged.
+    position of a real game and not a set up that this file arranged. Two names with a comma
+    between them ("v7,v6") give seat 0 the first agent and seat 1 the second.
     """
     engine = build_engine(spec.scenario)
     state = engine.new_game(spec.game_seed)
-    agents = {
-        0: make_agent(spec.agent, engine, spec.game_seed, 0),
-        1: make_agent(spec.agent, engine, spec.game_seed, 1),
-    }
+    names = spec.agent.split(",") if "," in spec.agent else [spec.agent, spec.agent]
+    agents = {seat: make_agent(names[seat], engine, spec.game_seed, seat) for seat in (0, 1)}
     frame = engine.legal_commands(state)
     log: list[dict[str, Any]] = []
     for _ in range(spec.commands):
@@ -244,8 +279,17 @@ def close_board3d_app() -> None:
         unloadPrcFile(_PRC_PAGES.pop())
 
 
-def frame_board(app: Any, board: dict[str, Any], mode: str) -> None:
-    """Point the camera at the whole board, in the part of the window left of the panel."""
+def frame_board(
+    app: Any,
+    board: dict[str, Any],
+    mode: str,
+    zoom: float = 1.0,
+    focus: tuple[float, float] = (0.0, 0.0),
+) -> None:
+    """Point the camera at the whole board, in the part of the window left of the panel.
+
+    A `zoom` below 1 and a `focus` give a closer camera on one part of the board.
+    """
     from slwindow3d.app import FLAT_PITCH, MODE_2D, PANEL_WIDTH
     from slwindow3d.mesh import hex_world
 
@@ -269,8 +313,10 @@ def frame_board(app: Any, board: dict[str, Any], mode: str) -> None:
         app.distance = max(across, down) * THREE_D_DISTANCE
         # The lens has a horizontal field of 45 degrees, so this is the scale at the target.
         world_per_pixel = 2.0 * app.distance * math.tan(math.radians(22.5)) / width
-    centre_x = (min(xs) + max(xs)) / 2.0 + PANEL_WIDTH / 2.0 * world_per_pixel
-    centre_y = (min(ys) + max(ys)) / 2.0
+    app.distance *= zoom
+    world_per_pixel *= zoom
+    centre_x = (min(xs) + max(xs)) / 2.0 + PANEL_WIDTH / 2.0 * world_per_pixel + focus[0]
+    centre_y = (min(ys) + max(ys)) / 2.0 + focus[1]
     app.target = type(app.target)(centre_x, centre_y, 0)
     app._place_camera()
 
@@ -290,7 +336,7 @@ def window3d_picture(spec: Picture) -> pygame.Surface:
     app._hud_key = None
     app.set_board(snapshot.board)
     app.show_snapshot(snapshot)
-    frame_board(app, snapshot.board, spec.mode)
+    frame_board(app, snapshot.board, spec.mode, spec.zoom, spec.focus)
     for _ in range(3):
         app.graphicsEngine.renderFrame()
     texture = app.win.getScreenshot()

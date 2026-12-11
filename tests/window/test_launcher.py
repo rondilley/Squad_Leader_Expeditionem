@@ -103,3 +103,33 @@ def test_a_lan_host_takes_a_connection_on_its_port():
             pass
     finally:
         embedded.stop()
+
+
+def test_the_menu_takes_a_pasted_key_line_and_can_change_it(player_dir):
+    from slcollect import keys as keystore
+
+    player_settings.load_settings().set_consent(False)
+    window = launcher.Launcher()
+    try:
+        window.draw()
+        assert "player_key" in window.rects and "change_key" not in window.rects, "with no key the menu shows the key field"
+        window.click(window.rects["player_key"].center)
+        for char in "p-bad zz":
+            window.key(pygame.event.Event(pygame.KEYDOWN, key=0, unicode=char))
+        window.key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN, unicode="\r"))
+        assert "not saved" in window.log[-1] and player_settings.key_file() is None
+        window.choice.player_key = ""
+        line = f"p-abcdefghjk {'ab' * 32}"
+        for char in line:
+            window.key(pygame.event.Event(pygame.KEYDOWN, key=0, unicode=char))
+        assert window.choice.player_key == line, "a key line is longer than 64 characters"
+        window.key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN, unicode="\r"))
+        assert "p-abcdefghjk is saved" in " ".join(window.log)
+        assert keystore.read_player_file(player_dir / keystore.PLAYER_FILE).name == "p-abcdefghjk"
+        window.draw()
+        assert "change_key" in window.rects and "player_key" not in window.rects
+        window.click(window.rects["change_key"].center)
+        window.draw()
+        assert "player_key" in window.rects and window.focus == "player_key"
+    finally:
+        pygame.quit()

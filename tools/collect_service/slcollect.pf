@@ -1,0 +1,15 @@
+# The pf rules of the collector (tools/collect_service.sh install loads them in the anchor
+# "slcollect"). /etc/pf.conf must call the anchor, near its end:
+#
+#   anchor "slcollect"
+#   load anchor "slcollect" from "/etc/pf.slcollect.conf"
+#
+# - The collector port: not more than 8 open connections and not more than 30 new connections
+#   a minute from one address. pf drops a connection over a limit.
+# - The user _slcollect (the collector and the key issuer) makes no connection out. The key
+#   issuer gives each mail to sendmail(8), which uses the local socket of smtpd(8), not TCP.
+#   The answers to the connections that come in are in the state of those connections, so
+#   this rule does not stop them.
+
+pass in quick proto tcp to port 5170 flags S/SA keep state (max-src-conn 8, max-src-conn-rate 30/60)
+block return out log quick proto { tcp udp } user _slcollect

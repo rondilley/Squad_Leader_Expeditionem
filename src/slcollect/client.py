@@ -7,9 +7,13 @@ holds the count of lines that the collector has of each game, so a game that the
 resumed goes again with its new lines. A network error leaves the game for the next try:
 the launcher tries at its start and after each game.
 
-Each request is sealed to the public key of the collector (`wire`, protocol 2). A collector
-that has another key drops the request with no answer, so the report says that the key of
-the collector can be wrong.
+Each request is sealed to the public key of the collector (`wire`, protocol 3). The collector
+answers only an upload that it accepts (owner, 2026-12-09), with one sealed answer
+`{"accepted": true, "game_id": ..., "stored": ...}`. For each other packet it closes the
+connection with no byte: a collector key that is not the key of the game, a player key that
+is not valid or is revoked, a key over its limits, or a game that it does not take. The
+uploader does not know which, so it keeps the game for the next try, and it stops after
+`MAX_DROPS` games in a row with no answer.
 
 The uploader never stops the game. Each error is a line of the report.
 """
@@ -28,8 +32,9 @@ from slcollect import wire
 from slcollect.keys import PlayerKey
 from slhost.savegame import SaveFileError, load
 
-# The collector can wait for a replay slot before it answers.
-TIMEOUT_SECONDS = 120.0
+TIMEOUT_SECONDS = 60.0
+# The games in a row with no answer before the uploader stops for this time.
+MAX_DROPS = 3
 # A save file that changed in the last seconds can be a game in play.
 QUIET_SECONDS = 30.0
 
@@ -71,12 +76,13 @@ def _write_sent(path: Path, sent: dict[str, Any]) -> None:
 
 
 class Dropped(ConnectionError):
-    """The collector closed the connection with no answer: it could not open the packet."""
+    """The collector closed the connection with no answer: it did not accept the upload."""
 
 
-def post(url: str, key: PlayerKey, server_public: bytes, body: bytes, timeout: float = TIMEOUT_SECONDS) -> tuple[int, dict[str, Any]]:
-    """Send one sealed packet and read the sealed answer. Gives the status and the answer.
-    A network error is an `OSError`, and a close with no answer is `Dropped`."""
+def post(url: str, key: PlayerKey, server_public: bytes, body: bytes, timeout: float = TIMEOUT_SECONDS) -> dict[str, Any]:
+    """Send one sealed packet and read the sealed answer of an accepted upload. A network error
+    is an `OSError`, a close with no answer is `Dropped`, and an answer that does not open is a
+    `wire.WireError`."""
     host, port = wire.parse_address(url)
     packet, session = wire.seal_request(server_public, wire.encode_request(key.name, key.secret, body))
     with socket.create_connection((host, port), timeout=timeout) as connection:
@@ -87,17 +93,15 @@ def post(url: str, key: PlayerKey, server_public: bytes, body: bytes, timeout: f
         while chunk := connection.recv(65536):
             total += len(chunk)
             if total > wire.MAX_ANSWER:
-                return 0, {"error": "the answer of the collector is too long"}
+                raise wire.WireError("the answer of the collector is too long")
             chunks.append(chunk)
     text = b"".join(chunks)
     if not text:
         raise Dropped("the collector closed the connection with no answer")
-    try:
-        answer = wire.open_answer(session, text)
-    except wire.WireError:
-        return 0, {"error": "the answer of the collector does not open"}
-    status = answer.get("status")
-    return (status if isinstance(status, int) else 0), answer
+    answer = wire.open_answer(session, text)
+    if answer.get("accepted") is not True:
+        raise wire.WireError("the answer of the collector is not an acceptance")
+    return answer
 
 
 def send_pending(
@@ -114,6 +118,7 @@ def send_pending(
     report = UploadReport()
     now = time.time() if now is None else now
     sent = _read_sent(sent_file)
+    drops = 0
     for path in sorted(Path(save_dir).glob("*.jsonl")):
         try:
             if now - path.stat().st_mtime < quiet_seconds:
@@ -131,30 +136,27 @@ def send_pending(
             sent[game_id] = {"lines": len(lines), "status": "too large"}
             continue
         try:
-            status, answer = post(url, key, server_public, body)
+            answer = post(url, key, server_public, body)
+        except Dropped:
+            drops += 1
+            report.errors.append(f"{game_id}: the collector did not take the game")
+            if drops >= MAX_DROPS:
+                report.stopped = (
+                    f"the collector at {url} took no game: the player key, or the public key of the collector"
+                    " in this game, can be wrong, or the key is over its limits"
+                )
+                break
+            continue
         except wire.WireError as exc:
-            report.stopped = f"the collector address is not valid: {exc}"
-            break
-        except (Dropped, ConnectionResetError) as exc:
             report.errors.append(f"{game_id}: {exc}")
-            report.stopped = f"the collector at {url} dropped the request: its public key is not the key that this game has"
+            report.stopped = f"the collector address or its answer is not valid: {exc}"
             break
         except OSError as exc:
             report.errors.append(f"{game_id}: {exc}")
             report.stopped = f"the collector at {url} did not answer"
             break
-        if status == 200:
-            (report.sent if answer.get("stored") else report.already).append(game_id)
-            sent[game_id] = {"lines": len(lines), "status": "verified" if answer.get("verified") else "kept, not verified"}
-        elif status in (409, 413, 422):
-            report.refused.append(f"{game_id}: {answer.get('error', status)}")
-            sent[game_id] = {"lines": len(lines), "status": f"refused: {answer.get('error', status)}"}
-        elif status == 401:
-            report.stopped = f"the collector refused the key: {answer.get('error', '')}"
-            break
-        else:
-            report.errors.append(f"{game_id}: status {status} {answer.get('error', '')}")
-            if status == 429:
-                break
+        drops = 0
+        (report.sent if answer.get("stored") else report.already).append(game_id)
+        sent[game_id] = {"lines": len(lines), "status": "kept"}
     _write_sent(sent_file, sent)
     return report

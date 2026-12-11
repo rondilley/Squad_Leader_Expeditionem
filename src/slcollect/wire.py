@@ -1,20 +1,21 @@
 """The upload between the packaged game and the collector (protocol 3, 2026-11-28).
 
-The wire is plain TCP with no HTTP (owner, 2026-11-28). The collector sends no banner. One
-connection carries one upload:
+The wire is plain TCP with no HTTP and no control message (owner, 2026-11-28 and
+2026-12-09). The collector sends no banner. One connection carries one upload:
 
     1. The game connects and sends one sealed packet, then closes its side (a half close).
     2. The collector reads to the end, opens the packet, checks it, and keeps the game.
     3. The collector sends one sealed answer and closes the connection.
 
-The collector closes a connection with no byte when the packet does not open into a game
-upload: a scanner, a probe of another protocol, or a packet sealed to another key gets nothing.
+The collector answers only an upload that it accepts: the packet opens with its key, the body
+is in the exact form of the game client, the player key is valid, and the key is in its
+limits. For each other packet it closes the connection with no byte.
 
 The collector has an X25519 key pair. The private key stays on the collector
 (`collector_server.key.txt`), and each game has the public key (`settings.collector_public_key`):
 
     packet: <ephemeral public key, 32 bytes> <nonce, 12 bytes> <ChaCha20-Poly1305 ciphertext>
-    answer: <nonce, 12 bytes> <ChaCha20-Poly1305 ciphertext of a JSON object with "status">
+    answer: <nonce, 12 bytes> <ChaCha20-Poly1305 ciphertext of {"accepted": true, "game_id": ..., "stored": ...}>
 
 The AEAD key is HKDF-SHA256 of the X25519 secret of the ephemeral key and the collector key,
 with the two public keys in the HKDF info. The plaintext is one JSON line of the player
@@ -26,8 +27,7 @@ authentication, a newline, and the upload body:
 The MAC is HMAC-SHA256 with the player key of "squad-leader-collector/3\n<name>\n<time>\n<nonce>\n
 <SHA-256 of the body>". The public key is in each copy of the game, so the seal alone does not
 show who sent a packet. The player key does. The time and the nonce stop a second send of a
-packet that was seen. The answer has a status of the HTTP codes (200, 401, 409, 422, 429, ...),
-as a number in the sealed JSON, not as HTTP.
+packet that was seen. "stored" is false when the collector has the game already.
 
 The game lines are the lines of the save file (`slhost.savegame`), the header first.
 """

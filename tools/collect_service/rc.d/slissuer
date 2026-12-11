@@ -1,0 +1,19 @@
+#!/bin/ksh
+#
+# The key issuer (tools/collect_service.sh install puts this file in /etc/rc.d). It reads the
+# log of the key requests of httpd(8) (/var/www/logs/keyrequests.log), writes the keys to the
+# key store of the collector, and gives each key mail to sendmail(8), which puts it in the
+# queue of smtpd(8) through its local socket. It runs as the user _slcollect, the only user
+# that can write the key store. It writes to syslog(3) (facility daemon: /var/log/daemon). It goes
+# into the background itself, with no controlling terminal, after the checks of its start, so
+# rcctl shows a start that fails.
+
+daemon="/usr/local/sbin/slcollect"
+daemon_flags="issuer --log /var/www/logs/keyrequests.log --queue /var/slcollect/issuer/queue --failed /var/slcollect/issuer/failed --state /var/slcollect/issuer/state.txt --keys /var/slcollect/keys/collect_keys.key.txt --from keys@slexpeditionem.com --site www.slexpeditionem.com"
+daemon_user="_slcollect"
+
+. /etc/rc.d/rc.subr
+
+rc_reload=NO
+
+rc_cmd $1

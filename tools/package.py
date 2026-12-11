@@ -21,7 +21,7 @@ of the collection server, docs/COLLECTOR.md), `READ_ME_FIRST.txt` (from `tools/p
 (from `tools/package_third_party.txt`), and `licenses/`, the licence texts of the third-party
 software. The build removes the files of `PRUNED`, which the game does not use. The training
 libraries (torch, numpy) are not in it: the menu offers only the scripted computer players.
-No key file goes into a package: each player gets a key of their own (`sl-cli collect key add`).
+No key file goes into a package: each player gets a key of their own (`slcollect key add` on the collector host).
 """
 
 from __future__ import annotations
@@ -38,8 +38,11 @@ from importlib import metadata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from slcollect.settings import DEFAULT_COLLECTOR, DEFAULT_COLLECTOR_PUBLIC_KEY  # noqa: E402 - one source of the defaults
+
 NAME = "SquadLeaderExpeditionem"
-DEFAULT_COLLECTOR = "tars.uberadmin.com:5170"
 # The packages of the tree. Each one goes in whole, because the registry and the windows
 # import some modules by name at run time.
 PACKAGES = ("slcli", "slcore", "sldata", "slagents", "slhost", "slwindow", "slwindow3d", "slcollect", "slboards", "slcampaign", "slcards", "slruns", "slfarm", "slshape")
@@ -49,11 +52,20 @@ EXCLUDED = ("torch", "numpy", "gymnasium", "pettingzoo", "tensorboard", "transfo
 # Files that `--collect-all` and `--collect-data` bring and the game does not use: the
 # examples, tests, and documents of pygame-ce (they hold third-party pictures and fonts), and
 # the FMOD audio plugin (not free software) and the Direct3D 9 plugin of Panda3D. The 3D
-# window uses OpenAL and OpenGL. Each pattern is a glob under `_internal`.
-PRUNED = ("pygame/examples", "pygame/tests", "pygame/docs", "panda3d/*fmod*", "panda3d/*pandadx9*", "panda3d/d3dx9*")
+# window uses OpenAL and OpenGL. On Linux, PyInstaller also copies the X11 client and C++
+# run-time libraries of the build host. Each Linux desktop has them, and the copies of a new
+# build host need a newer glibc than the player has (libX11 of Ubuntu 26.04 needs 2.38), so
+# the player's own libraries load in their place. Each pattern is a glob under `_internal`.
+PRUNED = (
+    "pygame/examples", "pygame/tests", "pygame/docs", "panda3d/*fmod*", "panda3d/*pandadx9*", "panda3d/d3dx9*",
+    "libX11.so.6", "libXau.so.6", "libXdmcp.so.6", "libstdc++.so.6", "libgcc_s.so.1",
+)
 # The distributions whose licence files go in `licenses/`, and `tools/package_third_party.txt`
 # names each one.
 LICENSED = ("pyinstaller", "panda3d", "websockets", "werkzeug", "markupsafe", "cryptography", "cffi", "pycparser")
+# Of LICENSED, the ones that the game does not need. They come in with the training libraries
+# (tensorboard) on a workstation, and the build of a host that does not have them goes on.
+OPTIONAL_LICENSED = ("werkzeug", "markupsafe")
 
 
 def version() -> str:
@@ -136,7 +148,12 @@ def write_licences(folder: Path) -> None:
     shutil.copyfile(python_licence(), target / "Python-LICENSE.txt")
     shutil.copyfile(ROOT / "tools" / "licenses" / "LGPL-2.1.txt", target / "LGPL-2.1.txt")
     for name in LICENSED:
-        dist = metadata.distribution(name)
+        try:
+            dist = metadata.distribution(name)
+        except metadata.PackageNotFoundError:
+            if name in OPTIONAL_LICENSED:
+                continue
+            raise
         files = [f for f in dist.files or () if f.parent.name == "licenses" or f.name.upper().startswith(("LICENSE", "COPYING"))]
         if not files:
             raise RuntimeError(f"{name} has no licence file, and the build stops")
@@ -173,11 +190,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--collector-key",
         default="",
-        help="the public key of that server, 64 hex digits (sl-cli collect server-key show); default: the key in the game",
+        help="the public key of that server, 64 hex digits (slcollect server-key show on the collector host); "
+        "necessary with --collector, else the key of the game",
     )
     parser.add_argument("--dist", default=str(ROOT / "dist"))
     parser.add_argument("--no-archive", action="store_true", help="build the folder only")
     args = parser.parse_args(argv)
+    if not args.collector_key:
+        # The game seals each game to this key: a collector of another key gives no answer.
+        if args.collector != DEFAULT_COLLECTOR:
+            print(f"--collector {args.collector} needs --collector-key: the public key of that collector", file=sys.stderr)
+            return 2
+        args.collector_key = DEFAULT_COLLECTOR_PUBLIC_KEY
     if args.collector_key:
         from slcollect.keys import KeyStoreError, parse_public_key
 

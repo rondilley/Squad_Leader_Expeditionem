@@ -1,19 +1,21 @@
-"""Install and start the collector of played games on a Linux host, from this workstation.
+"""Copy the collector of played games to its OpenBSD host, from this workstation.
 
-    python tools/collect_deploy.py                 tars (the first collector, owner 2026-10-27)
-    python tools/collect_deploy.py HOST            another host
-    python tools/collect_deploy.py --keys-only     copy the key store only, after `sl-cli collect key add`
-    python tools/collect_deploy.py --local         install on this computer, with no ssh (on tars itself)
+    python tools/collect_deploy.py HOST            stage the copy on HOST (user@host or host)
 
-One ssh connection (your ssh keys, as for any login) copies a tar of `src/`, the key store
-`collect_keys.key.txt`, and `tools/collect_server.sh` to `~/squad_leader_collect`, and runs
-that script. The games stay in `~/squad_leader_collect_data`, which a deploy does not touch.
-The collector reads the key store again when it changes, so `--keys-only` needs no restart.
-The private key of the collector (`collector_server.key.txt`) is made on the host at the first
-install and never leaves it.
+One ssh connection (your ssh keys, as for any login) copies a tar of `collector/` (the C
+sources), the service files, and docs/COLLECTOR.md to `~/squad_leader_collect` on the host.
+Then run on the host:
 
-The collector answers only a sealed upload (`slcollect.wire`), so there is no ping. Check it
-with: sl-cli collect send --key <player file>, or the tail of ~/squad_leader_collect/collect.log.
+    doas sh ~/squad_leader_collect/tools/collect_service.sh install    the first time
+    doas sh ~/squad_leader_collect/tools/collect_service.sh update     after that
+
+The host needs only its base system: the install builds `slcollect` with cc and make, runs
+its tests, and installs it (owner, 2026-12-09: no Python on the host). The keys stay on the
+host: the private key of the collector is made there at the first install, and the keys of
+the players are made there (`slcollect key add`, or the key issuer). No key goes in the tar.
+
+The collector answers only an accepted upload (`slcollect.wire`), so there is no ping. Check
+it with: sl-cli collect send --key <player file>, or `collect_service.sh status` on the host.
 """
 
 from __future__ import annotations
@@ -27,62 +29,58 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
-from farm_deploy import DOMAIN, USER, _add, included  # noqa: E402 - the same tar rules as the farm
+from farm_deploy import USER, _add  # noqa: E402 - the same tar rules as the farm
 
-DEFAULT_HOST = "tars"
-STORE = "collect_keys.key.txt"
 FILES = (
-    "pyproject.toml",
-    "README.md",
-    "constraints.txt",
-    STORE,
-    "tools/collect_server.sh",
     "tools/collect_service.sh",
-    "tools/collect_service/slcollect.service",
-    "tools/collect_service/slcollect.nft",
-    "tools/collect_service/slcollect-backup.service",
-    "tools/collect_service/slcollect-backup.timer",
+    "tools/collect_service/rc.d/slcollect",
+    "tools/collect_service/rc.d/slissuer",
+    "tools/collect_service/login.conf.slcollect",
+    "tools/collect_service/login.conf.slissuer",
+    "tools/collect_service/slcollect.pf",
     "docs/COLLECTOR.md",
 )
-REMOTE = "rm -rf squad_leader_collect/src && mkdir -p squad_leader_collect && tar -xzf - -C squad_leader_collect && bash squad_leader_collect/tools/collect_server.sh"
-REMOTE_KEYS = (
-    "mkdir -p squad_leader_collect && tar -xzf - -C squad_leader_collect && chmod 600 squad_leader_collect/" + STORE
-    + " && if [ -f /etc/systemd/system/slcollect.service ]; then"
-    + " echo 'the collector is a service: run sudo bash ~/squad_leader_collect/tools/collect_service.sh keys'; fi"
+# The sources of the C program. The case generator of the workstation (make_cases.py) does not go.
+SOURCE_SUFFIXES = (".c", ".h")
+SOURCE_NAMES = ("Makefile",)
+REMOTE = (
+    "rm -rf squad_leader_collect && mkdir -p squad_leader_collect && tar -xzf - -C squad_leader_collect"
+    + " && echo 'staged. Run: doas sh ~/squad_leader_collect/tools/collect_service.sh install (first time) or update'"
 )
 
 
-def archive(root: Path = ROOT, keys_only: bool = False) -> bytes:
+def collector_files(root: Path = ROOT) -> list[str]:
+    """The files of `collector/` that the host builds."""
+    found = []
+    for path in sorted((root / "collector").rglob("*")):
+        if path.is_file() and (path.suffix in SOURCE_SUFFIXES or path.name in SOURCE_NAMES):
+            rel = path.relative_to(root).as_posix()
+            if ".key." in path.name:
+                raise RuntimeError(f"a key file in collector/: {rel}")
+            found.append(rel)
+    return found
+
+
+def archive(root: Path = ROOT) -> bytes:
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w:gz") as tar:
-        if not keys_only:
-            for path in sorted((root / "src").rglob("*")):
-                rel = path.relative_to(root).as_posix()
-                if path.is_file() and included(rel):
-                    _add(tar, path, rel)
-        for rel in (STORE,) if keys_only else FILES:
+        for rel in (*collector_files(root), *FILES):
             _add(tar, root / rel, rel)
     return buffer.getvalue()
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = list(sys.argv[1:] if argv is None else argv)
-    keys_only = "--keys-only" in args
-    hosts = [a for a in args if not a.startswith("--")] or [DEFAULT_HOST]
-    if not (ROOT / STORE).is_file():
-        print(f"ERROR no {STORE}; make a key with: sl-cli collect key add NAME", file=sys.stderr)
-        return 1
-    data = archive(keys_only=keys_only)
-    if "--local" in args:
-        # The same commands as the ssh run, in the home directory of this user.
-        done = subprocess.run(["bash", "-c", REMOTE_KEYS if keys_only else REMOTE], input=data, cwd=Path.home(), timeout=900)
-        return done.returncode
+    hosts = [a for a in (sys.argv[1:] if argv is None else argv) if not a.startswith("--")]
+    if not hosts:
+        print("usage: python tools/collect_deploy.py HOST [HOST ...]", file=sys.stderr)
+        return 2
+    data = archive()
     failed = []
     for host in hosts:
-        target = f"{USER}@{host}" if "." in host else f"{USER}@{host}.{DOMAIN}"
+        target = host if "@" in host else f"{USER}@{host}"
         print(f"== {target}", flush=True)
         try:
-            done = subprocess.run(["ssh", target, REMOTE_KEYS if keys_only else REMOTE], input=data, timeout=900)
+            done = subprocess.run(["ssh", target, REMOTE], input=data, timeout=900)
         except (OSError, subprocess.TimeoutExpired) as exc:
             print(f"ERROR {host}: {exc}", file=sys.stderr)
             failed.append(host)
@@ -93,7 +91,6 @@ def main(argv: list[str] | None = None) -> int:
     if failed:
         print(f"failed: {', '.join(failed)}", file=sys.stderr)
         return 1
-    print("done. The collector answers only a sealed upload; check it with: sl-cli collect send")
     return 0
 
 
